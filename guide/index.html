@@ -1,12 +1,19 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>使用说明 · 星核耀火 3D 导演台 Demo</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>使用说明 · 星核耀火 空间导演台 2.0 Demo</title>
 <style>*{box-sizing:border-box}body{margin:auto;max-width:900px;padding:32px 22px 64px;font:16px/1.75 system-ui,sans-serif;color:#24242a;background:#faf9f7}h1{line-height:1.2}h2{margin-top:2em}a{color:#87400b}figure{margin:20px 0}img{width:100%;border-radius:10px}figcaption{color:#555;font-size:.9em}li{margin-bottom:.65em}nav{display:flex;gap:1em;flex-wrap:wrap}.action{padding:6px 16px;background:#38271e;color:white;border-radius:8px;text-decoration:none}dt{font-weight:bold}dd{margin:0 0 1em}@media print{nav,button{display:none}body{padding:0}figure{break-inside:avoid}}</style>
-<main><h1>星核耀火 · 3D 导演台</h1><p>网页版使用说明。用人物、道具和摄像机排演一个镜头，再把画面导出给团队参考。第一次使用，建议用电脑浏览器打开。</p><nav><a class="action" href="../">打开导演台</a><a href="#shoot">跟做一个镜头</a><a href="#files">保存与交付</a><button onclick="print()">打印 / 存为 PDF</button></nav>
-<figure><img src="editor.png" alt="导演台实景：左侧列出场景对象，舞台中显示人物及头部控制杆，右侧显示选中对象的属性"><figcaption>左侧选对象，中间摆场景，右侧改属性。底部「动画」展开时间轴。</figcaption></figure>
+<main><h1>星核耀火 · 空间导演台 2.0</h1><p>网页版使用说明。用人物、道具和摄像机排演一个镜头，再把画面导出给团队参考。第一次使用，建议用电脑浏览器打开。</p><nav><a class="action" href="../">打开导演台</a><a href="#shoot">跟做一个镜头</a><a href="#files">保存与交付</a><button onclick="print()">打印 / 存为 PDF</button></nav>
+<figure><img src="editor.png" alt="车站大厅和三名角色"><figcaption>点角色展开工具，点空白处收起。左侧「图层」可以找到所有角色和机位。</figcaption></figure>
+<h2>让 A 去找 B</h2>
+<p>在底部输入「让 A 用 4 秒去找 B」，按回车预演。点撤销，选中 A，再点「画笔」，从脚下沿地面画出绕行路线，点完成。输入「让 A 沿粉色路径跑去找 B」。目标需保持静止，角色会在目标附近停下。</p>
+<p>点「指令」看本地示例。点「对话 → 模型设置」可接入支持浏览器跨域的 Chat Completions 接口。启用后会发送近期对话与对象位置等信息。建议使用有限额的临时代理密钥。模型建议需点击执行。</p>
+<h2>复用 Blender 布景</h2>
+<p>左侧「场景」可导入自包含、未压缩的 GLB。地面按零高度对齐。建筑仅作布景，画线时请自行绕开柱子和长椅。「图层 → 场景快照」可保存多份本机工程。跨设备打开自定义场景请同时带上 GLB，重新导入并检查位置。</p>
+<p>点「时间轴 → 事件」按时间浏览动作、路线和运镜，点事件可定位并调整时长。</p>
+
 <h2 id="shoot">跟做：拍一条 4 秒的踢腿镜头</h2><ol>
-<li><b>摆人物。</b>在左侧点「角色A」，用「移动」箭头把人物摆到空地。滚轮调整观察距离，按 F 聚焦选中的人物。</li>
-<li><b>做动作。</b>进入「姿势」，选「踢球」。拖动手、脚圆点微调，拖头旁的「转头」杆调整视线。点「把当前姿势做成动作」。这会生成一个从站立进入该姿势再回到站立的片段。</li>
+<li><b>摆人物。</b>在画布点「角色A」，用「移动」箭头把人物摆到空地。滚轮调整观察距离，按 F 聚焦选中的人物。</li>
+<li><b>做动作。</b>点「关节」进入「姿势」，选「踢球」。拖动手、脚圆点微调，拖头旁的「转头」杆调整视线。点「把当前姿势做成动作」。这会生成一个从站立进入该姿势再回到站立的片段。</li>
 <li><b>设置时间。</b>点动作条，把「片段时长」设为 4 秒。将条拖到时间轴起点，并把「总时长」设为 4 秒。总时长至少要覆盖最后一个片段。</li>
-<li><b>选镜头。</b>选「机位1」，将「注视对象」设为角色A，选择「推近」并添加运镜片段。把运镜条和踢腿条的起点对齐，时长也设为 4 秒。</li>
+<li><b>选镜头。</b>在「图层」选「机位1」，点「运镜」，将「注视对象」设为角色A，选择「推近」并添加运镜片段。把运镜条和踢腿条的起点对齐，时长也设为 4 秒。</li>
 <li><b>拍摄。</b>切到「机位视角」播放检查构图，再点「录制参考视频」。录像从时间轴起点开始，到结尾自动停止；也可以手动停止。只要一张画面时，拖播放头到目标时刻，点「截图」。</li></ol>
-<h2>走位和剪辑</h2><ul><li>选人物 →「运动轨迹」→「铅笔画轨迹」。按住地面拖动画线，松开可续画，点「完成」保存。「撤回一笔」可重画上一笔。</li><li>左右拖动片段改变发生时间；上下拖动名称旁的 ⠿ 调整列表顺序。改颜色用于区分片段。分割时，先选中片段，再把播放头移到片段内，两侧各留至少 0.2 秒。</li><li>右键左侧角色可删除。选「旋转」后拖人物中心的圆环：绿色左右转身，红色前后倾，蓝色向两侧倾；「缩放」按整个人物同比例调整。在画面上右键头部或肢体控制点，可以单独放大、缩小该部位。场景名称和备注只在导演视角显示。碰撞提示出现时，先拉开人与道具的间距，再调整动作或路线。</li></ul>
+<h2>走位和剪辑</h2><ul><li>选人物 → 左侧「画笔」。按住地面拖动画线，松开可续画，点「完成」保存。「撤回一笔」可重画上一笔。</li><li>左右拖动片段改变发生时间；上下拖动名称旁的 ⠿ 调整列表顺序。改颜色用于区分片段。分割时，先选中片段，再把播放头移到片段内，两侧各留至少 0.2 秒。</li><li>右键左侧角色可删除。选「旋转」后拖人物中心的圆环：绿色左右转身，红色前后倾，蓝色向两侧倾；「缩放」按整个人物同比例调整。在画面上右键头部或肢体控制点，可以单独放大、缩小该部位。场景名称和备注只在导演视角显示。碰撞提示出现时，先拉开人与道具的间距，再调整动作或路线。</li></ul>
 <h2 id="files">保存与交付</h2><dl><dt>继续编辑或交给同事</dt><dd>点「保存工程」下载 JSON。同事打开导演台后点「打开工程」导入。</dd><dt>交付截图或视频</dt><dd>在左侧「参考素材」下载 PNG 截图和视频。视频格式由浏览器决定，可能是 MP4 或 WebM。工程 JSON 不包含这些素材，请分别下载。</dd><dt>关掉网页之后</dt><dd>自动保存和素材保存在当前浏览器。换设备、使用无痕窗口或清除站点数据时，请先备份工程和素材。分享网页链接会打开工具；要分享同一个场景，请同时发送工程 JSON。</dd></dl></main></html>

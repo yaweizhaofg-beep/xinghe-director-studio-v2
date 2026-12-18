@@ -1,0 +1,135 @@
+import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
+import * as T from '../../vendor/three/three.module.js';
+
+const stationHash='c53f6b8ea0af4c7540499128bcbcdf15c363f19f93efb2c074ac0c99bad6d88d';
+export function stationSettings(){
+  return {hash:stationHash,name:'车站大厅',x:0,y:0,z:0,scale:1,angle:0};
+}
+async function station(){
+  const response=await fetch(new URL('../models/station.glb',import.meta.url));
+  if(!response.ok)throw Error('车站场景载入失败，请重试');
+  return response.blob();
+}
+
+// The project stores a content hash. Embedded textures and geometry stay on this device.
+function storeAsset(hash, file) {
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open('xinghe-spatial-v2-scenes',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('assets');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction('assets',file?'readwrite':'readonly');
+      const store=tx.objectStore('assets');
+      const op=file?store.put(file,hash):store.get(hash);
+      tx.oncomplete=()=>{db.close();resolve(op.result);};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
+}
+
+async function decode(buffer){
+  const header=new DataView(buffer);
+  if(header.getUint32(0,true)!==0x46546c67||header.getUint32(4,true)!==2)throw Error('请选择 Blender 导出的 GLB 2.0 文件');
+  const manager=new T.LoadingManager();
+  manager.setURLModifier(url=>{
+    if(!/^(blob:|data:)/.test(url))throw Error('请把外部纹理打包到 GLB');
+    return url;
+  });
+  const result=await new GLTFLoader(manager).parseAsync(buffer,'');
+  const root=result.scene;
+  const bounds=new T.Box3().setFromObject(root);
+  if(bounds.isEmpty())throw Error('文件里没有可显示的模型');
+  const group=new T.Group();
+  group.add(root);
+  return group;
+}
+function dispose(group){
+  group?.traverse(node=>{
+    node.geometry?.dispose();
+    for(const material of [node.material].flat()){
+      if(!material)continue;
+      for(const value of Object.values(material))if(value?.isTexture)value.dispose();
+      material.dispose();
+    }
+  });
+}
+
+export function setupBackdrop({scene,grid,project,save,notify}){
+  const $=id=>document.getElementById(id);
+  let current, hash, revision=0;
+  function display(group,asset){
+    if(current){scene.remove(current);dispose(current);}
+    current=group;hash=asset?.hash;
+    if(group)scene.add(group);
+    grid.visible=!group;
+    $('backdrop-name').textContent=asset?.name||'未导入场景';
+    $('backdrop-options').hidden=!asset;
+    if(asset){
+      for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
+      place(asset);
+    }
+  }
+  function place(asset){
+    if(!current)return;
+    current.position.set(asset.x,asset.y,asset.z);
+    current.scale.setScalar(asset.scale);
+    current.rotation.y=T.MathUtils.degToRad(asset.angle);
+  }
+  $('station').onclick=async()=>{
+    const token=++revision;
+    try{
+      const group=await decode(await (await station()).arrayBuffer());
+      if(token!==revision){dispose(group);return;}
+      const asset=stationSettings();
+      project().backdrop=asset;
+      display(group,asset);save();notify('已载入车站大厅');
+    }catch(error){notify(error.message);}
+  };
+  $('scene-file').onchange=async event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if(!file)return;
+    const token=++revision;
+    notify('正在读取 '+file.name);
+    try{
+      const buffer=await file.arrayBuffer();
+      const digest=await crypto.subtle.digest('SHA-256',buffer);
+      const id=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const group=await decode(buffer);
+      try{await storeAsset(id,file);}catch{dispose(group);throw Error('浏览器空间不足，无法保存场景');}
+      if(token!==revision){dispose(group);return;}
+      const asset={hash:id,name:file.name,x:0,y:0,z:0,scale:1,angle:0};
+      project().backdrop=asset;
+      display(group,asset);save();notify('已载入 '+file.name+'，可在场景面板调节位置和比例');
+    }catch(error){if(token===revision)notify('导入失败：'+error.message);}
+  };
+  $('remove-scene').onclick=()=>{
+    revision++;delete project().backdrop;display(null);save();
+  };
+  for(const key of ['x','y','z','scale','angle']){
+    $('scene-'+key).onchange=event=>{
+      const asset=project().backdrop;
+      const value=event.target.valueAsNumber;
+      if(!Number.isFinite(value)||(key==='scale'&&value<=0)){event.target.value=asset[key];return;}
+      asset[key]=value;place(asset);save();
+    };
+  }
+  return async function sync(){
+    const token=++revision,asset=project().backdrop;
+    if(!asset){display(null);return;}
+    if(current&&asset.hash===hash){
+      place(asset);
+      for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
+      return;
+    }
+    display(null,asset);
+    try{
+      const file=asset.hash===stationHash?await station():await storeAsset(asset.hash);
+      if(!file)throw Error('请在「场景」重新导入 '+asset.name);
+      const group=await decode(await file.arrayBuffer());
+      if(token!==revision){dispose(group);return;}
+      display(group,asset);
+    }catch(error){if(token===revision)notify(error.message);}
+  };
+}

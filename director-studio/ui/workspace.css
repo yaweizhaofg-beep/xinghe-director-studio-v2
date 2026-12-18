@@ -1,0 +1,76 @@
+[hidden]{display:none!important}
+header{gap:14px;height:52px;background:#14151a}
+.logo{width:126px;height:auto}
+header strong{font-size:14px;border-left:1px solid #44454b;padding-left:15px}
+body main,body.pose-edit main{display:flex;height:calc(100dvh - 52px)}
+.workspace{flex:1}
+main .rail{width:62px;flex:none;align-items:center;gap:6px;background:#17181d;overflow:auto}
+main .rail .icon-button{flex-direction:column;width:48px;height:54px;gap:4px;flex-shrink:0;border-radius:9px}
+.rail small,.transport small{font-size:12px}
+#help{margin-top:auto}
+main .objects,main .inspector,body.pose-edit main .inspector.pose-open{position:relative;inset:auto;display:block;width:252px;flex:none;background:#191a20;border-radius:0;box-shadow:none}
+main .inspector,body.pose-edit main .inspector.pose-open{width:280px}
+.dismiss{float:right;font-size:20px;line-height:1;padding:2px 7px;color:#abaeb8}
+#stage-tip,#model-state[data-state=ready],#collision-state:not([data-state=blocked]),#timeline-close{display:none}
+#stage.idle .floating-tools,#stage.filming .floating-tools,.drawing-route .floating-tools,.drawing-route #command,.filming #command{display:none}
+#stage .floating-tools{bottom:82px;left:50%;transform:translateX(-50%)}
+#stage .tool-group{align-items:center;background:#191a20ed;border-radius:12px;padding:4px;gap:1px}
+#stage .tool-group button{width:auto;height:33px;display:flex;flex-direction:row;gap:5px;padding:0 10px;border-radius:8px;font-size:12px}
+#stage .tool-group svg{width:16px;height:16px}
+#command{display:flex;align-items:center;padding:5px 6px 5px 9px;gap:6px;position:absolute;bottom:20px;left:50%;transform:translateX(-50%);width:min(530px,94%);background:#202127f7;border:1px solid #ffffff24;border-radius:15px;box-shadow:0 6px 30px #0003;z-index:6}
+#command:focus-within{border-color:#ffa96799}
+#command input{background:none;flex:1;min-width:0;font-size:14px;outline:none;border:none}
+#command button[type=submit]{background:#ffa65e;color:#24170e;font-size:21px;padding:0;width:34px;height:34px;line-height:1;border-radius:10px}
+#examples{color:#ffc18e;font-size:13px}
+#suggestions{position:absolute;bottom:54px;left:0;padding:12px;background:#1c1d23;border-radius:12px;box-shadow:0 8px 22px #0005;color:#acaeb9}
+#suggestions button{display:block;text-align:left;width:100%;margin-top:4px}
+.workspace .transport{flex:none;min-height:52px;padding:7px 12px;border-top:1px solid var(--line);background:#16171c;gap:8px}
+.transport #seek{flex:1;width:0;min-width:45px;accent-color:#ffa65e}
+.transport .icon-button{display:flex;flex-direction:row;gap:6px;white-space:nowrap;height:34px;border-radius:8px;padding:0 10px}
+.transport svg{width:17px;height:17px}
+.transport #record{background:#ffa65e;color:#281709;box-shadow:none}
+.workspace:has(#timeline:not([hidden])) #timeline-toggle{color:#ffc18e;background:#ffad6814}
+#status{position:absolute;top:66px;left:50%;transform:translateX(-50%);background:#292a31f5;color:white;max-width:80%;font-size:13px;z-index:10;padding:8px 14px;border-radius:9px;pointer-events:none}
+#status:empty{display:none}
+#route-tools{margin:auto;width:fit-content;max-width:95%;flex-wrap:wrap}
+#route-hint{color:#ffadd2}
+main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route) header{pointer-events:none;opacity:.5}
+@media(max-width:1120px){
+ main .objects,main .inspector,body.pose-edit main .inspector.pose-open{position:absolute;top:52px;bottom:0;right:0;z-index:12}
+ main .objects{left:62px;right:auto}
+ .project-title{display:none}
+}
+@media(max-width:760px){
+ header strong,.transport .icon-button span,.transport .icon-button small,header .actions span,#stage .tool-group svg{display:none}
+ header,.workspace .transport{padding:4px;gap:3px}
+ header .actions{gap:1px}
+ .logo{width:92px}
+ .transport .icon-button{padding:0 4px}
+ #stage .tool-group button{padding:0 5px}
+ #clock{font-size:10px;min-width:0}
+ .view-tools{top:65px}
+}
+#snapshots{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+#snapshots summary{cursor:pointer;margin-bottom:10px}
+#snapshot-form,#snapshot-list>div,#events{display:flex;gap:6px;align-items:center}
+#snapshot-form input,#snapshot-list button:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#snapshot-form button{color:#ffc18e}
+#events{padding:10px 0;overflow:auto;white-space:nowrap;color:var(--muted)}
+#events button{flex:none;border-left:3px solid #ffa65e;background:#25262d}
+#events button[aria-pressed=true]{background:#543925}
+#timeline .clip-tools{overflow-x:auto;white-space:nowrap}
+#backdrop-panel p,#dialogue p{color:#c0c3cf;line-height:1.65;overflow-wrap:anywhere}
+#backdrop-panel label,#dialogue label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}
+#backdrop-panel input{width:105px}
+#import-scene,#messages button{color:#ffba80;background:#ffab6114}
+#dialogue{position:absolute;bottom:81px;right:12px;z-index:9;width:min(330px,95%);background:#1a1b21;max-height:calc(100% - 100px);overflow:auto;padding:14px;border-radius:12px;box-shadow:0 10px 40px #0006}
+#dialogue summary{cursor:pointer;color:#ffbd83}
+#dialogue input:not([type=checkbox]){width:67%}
+#dialogue input[type=checkbox]{width:auto}
+#dialogue label:has([type=checkbox]){justify-content:start}
+#messages{max-height:215px;overflow:auto;margin:8px 0}
+#messages:empty::before{content:'默认使用本地指令。可在下方连接模型，继续对话。';color:#a8aab5}
+#chat-toggle{color:#fff}
+.drawing-route #dialogue,.filming #dialogue{display:none}
+#command:has(#chat-toggle) #examples{border-left:1px solid #ffffff25;border-radius:0}
+#command>button{white-space:nowrap}

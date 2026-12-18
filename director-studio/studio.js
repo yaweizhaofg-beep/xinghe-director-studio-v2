@@ -1,3 +1,6 @@
+import {setupBackdrop,stationSettings} from './scene/backdrop.js';
+import {setupDialogue} from './dialogue.js';
+import {parseCommand, planApproach} from './commands.js';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=palm2';
@@ -6,9 +9,9 @@ import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
 const { scene, grid } = buildSet();
-const sceneCamera = new T.PerspectiveCamera(48,1,.05,60);
+const sceneCamera = new T.PerspectiveCamera(48,1,.05,500);
 sceneCamera.position.set(4,3.3,8.5);
-const filmCamera = new T.PerspectiveCamera(40,16/9,.05,60);
+const filmCamera = new T.PerspectiveCamera(40,16/9,.05,500);
 const defaultAim = new T.Vector3(0,1.05,0);
 const buildRenderer = () => {
   const renderer = new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
@@ -19,7 +22,7 @@ const buildRenderer = () => {
 const viewport = buildRenderer(), film = buildRenderer();
 stage.prepend(viewport.domElement); preview.append(film.domElement);
 const orbit = new OrbitControls(sceneCamera,viewport.domElement);
-orbit.target.set(0,.95,0); orbit.enableDamping=true; orbit.minDistance=2; orbit.maxDistance=28; orbit.update();
+orbit.target.set(0,.95,0); orbit.enableDamping=true; orbit.minDistance=2; orbit.maxDistance=180; orbit.update();
 const transform = new TransformControls(sceneCamera,viewport.domElement);
 transform.setSize(.75); scene.add(transform.getHelper());
 const handle = new T.Object3D(); scene.add(handle);
@@ -28,11 +31,13 @@ const floorPlane = new T.Plane(new T.Vector3(0,1,0),0), raycaster = new T.Raycas
 const exportCanvas = document.createElement('canvas'), output = exportCanvas.getContext('2d');
 const colors=['#4f8ef7','#f75353','#41c554','#e2bb66'];
 const propNames={chair:'椅子',table:'桌子',window:'窗户',lamp:'落地灯',bed:'床',dishes:'餐具',car:'汽车'};
-const key='xinghe.director-studio.libtv.v2';
+const key='xinghe.spatial.v2';
 let safeScene=null,safeShapes=null,safeTime=0,checkingCollision=false,collisionBlocked=false;
 let inspectorTab='properties', history=[], historyIndex=-1, restoring=false, gizmoMode='translate', jointDrag=null;
 const entity = (id,name,type,pos,extras={}) => ({id,name,type,pos,begin:0,seconds:3,path:[],...extras});
+const library=document.querySelector('.objects'), inspector=document.querySelector('.inspector');
 const base = {
+  backdrop:stationSettings(),
   aspect:'16:9', names:false, camera:'wide',
   items:[
     entity('a','角色A','actor',[0,0,0],{age:'adult',bodyType:'male',pose:'stand',joints:{},yaw:0,color:'#4f8ef7'}),
@@ -55,16 +60,22 @@ function shot(){
   const cameras=data.items.filter(i=>i.type==='camera'&&!i.hidden&&liveClip(i,time)?.kind==='camera');
   return cameras.sort((a,b)=>liveClip(b,time).start-liveClip(a,time).start || Number(b.id===data.camera)-Number(a.id===data.camera))[0]||get(data.camera);
 }
-const setStatus = message => { $('status').textContent=message; };
+let statusTimer,blockedUntil=0;
+function setStatus(message){
+  $('status').textContent=message;
+  clearTimeout(statusTimer);
+  statusTimer=setTimeout(()=>$('status').textContent='',4200);
+}
 function save() {
   if(!checkingCollision&&allModelsReady()){updateScene();if(!enforceCollisions())return;}
   const {items,...settings}=data;
   try {
     const value=JSON.stringify({...settings,items:items.map(({visual,tag,...item})=>item)});
     localStorage.setItem(key,value);
+    document.querySelector('.project-title').textContent='已保存到本机';
     if(!restoring&&history[historyIndex]!==value){history=history.slice(0,historyIndex+1);history.push(value);if(history.length>60)history.shift();historyIndex=history.length-1;}
     $('undo').disabled=historyIndex<=0;$('redo').disabled=historyIndex>=history.length-1;
-  } catch { setStatus('保存失败，建议先下载参考素材。'); }
+  } catch { document.querySelector('.project-title').textContent='保存失败';setStatus('请点击「保存工程」下载备份'); }
 }
 function allModelsReady(){return data.items.filter(i=>i.type==='actor').every(i=>i.visual?.loaded);}
 function updateModelStatus(){
@@ -72,7 +83,7 @@ function updateModelStatus(){
  const banner=$('model-state');banner.dataset.state=failed.length?'error':ready===actors.length?'ready':'loading';
  banner.textContent=failed.length?'人物加载失败：'+failed.map(i=>i.name+' ('+i.visual.error+')').join('；'):ready===actors.length?'真实骨骼模型 '+ready+'/'+actors.length+' 已加载':'正在加载真实人物 '+ready+'/'+actors.length+'…';
  if(failed.length)setStatus('人物资源未加载成功。已停止输出，不会替换成木头人。');
- else if(ready===actors.length)setStatus('人物已就绪，直接拖动手、肘、膝、脚上的圆点；拖头部可转头。');
+
 }
 function mount(item) {
   if (item.type==='actor') {
@@ -120,6 +131,12 @@ function updateScene() {
     const progress=routePhase(item,time);
     const walking=item.path.length>1 && ['stand','walk','run'].includes(item.pose) && !item.attached;
     const value=walking ? samplePath(item.path, progress) : {point:item.pos,yaw:item.yaw||0,distance:0};
+    if(walking && item.path.length>2){
+      const radius=Math.min(.15,.25/Math.max(.01,value.distance));
+      const before=samplePath(item.path,progress-radius).point;
+      const after=samplePath(item.path,progress+radius).point;
+      value.yaw=Math.atan2(after[0]-before[0],after[2]-before[2]);
+    }
     const {root}=item.visual;
     root.position.fromArray(value.point); root.rotation.y=value.yaw;
     const prop=get(item.attached);
@@ -187,21 +204,27 @@ function enforceCollisions(){
  try{
   const result=sceneCollision(data.items,safeShapes);
   if(result.hit){
+   blockedUntil=performance.now()+2500;
    collisionBlocked=true;
    if(safeScene){recoverSafeScene();collisionBlocked=false;}
    $('collision-state').textContent='已阻挡：'+result.hit.message;$('collision-state').dataset.state='blocked';
    setStatus('已阻挡穿模，保留上一个安全位置。'+result.hit.message);
-   if(recorder?.state==='recording')recorder.stop();
+   if(recorder?.state==='recording'){recorder.interrupted=true;recorder.stop();}
    return false;
   }
   collisionBlocked=false;safeScene=plainScene();safeShapes=result.groups;safeTime=time;
-  if($('collision-state').dataset.state!=='blocked')$('collision-state').textContent='碰撞阻挡已开启';
+  if(performance.now()>blockedUntil)$('collision-state').dataset.state='ready';
   return true;
  }finally{checkingCollision=false;}
 }
 function select(id) {
   if (!get(id)) return;
+  stage.classList.remove('idle');
   currentId=id;
+  $('edit-joints').hidden=active().type!=='actor';
+  $('details').textContent=active().type==='camera'?'运镜':'属性';
+  document.querySelector('[data-tab=motion]').hidden=active().type==='prop';
+  if(active().type==='prop'&&inspectorTab==='motion')setInspector('properties');
   const item=active();
   if (item.type==='camera') { data.camera=item.id; $('camera-list').value=item.id; }
   for (const button of $('objects').children) button.ariaPressed=String(button.dataset.id===id);
@@ -307,12 +330,15 @@ function lists() {
 }
 function switchView(mode) {
   cameraMode=mode;
+  stage.classList.toggle('filming',mode);
   $('director').ariaPressed=String(!mode); $('view-camera').ariaPressed=String(mode);
   orbit.enabled=!mode && !routeDraft; transform.enabled=!mode && !routeDraft;
-  if(mode) transform.detach();
+  if(mode){transform.detach();$('dialogue').hidden=true;}
   else select(currentId);
 }
 function seek(value) {
+  // Scrubbing jumps between independent frames. Validate the destination pose.
+  safeShapes=null;
   time=T.MathUtils.clamp(value,0,duration()); playing=false;
   iconButton($('play'),'play','播放');
 }
@@ -334,6 +360,7 @@ function selection(){
   return item && !item.locked && clipsFor(item).find(c=>c.id===selectedClip.id);
 }
 function tracks() {
+  renderEvents();
   const range=duration();
   $('seek').max=range;$('total-sec').value=range;
   const selected=selection();
@@ -380,10 +407,10 @@ function tracks() {
   }));
 }
 function finishEdit(){tracks();save();}
-function addTimedClip(kind){
+function addTimedClip(kind,length=2){
   const item=active();if(item.locked)return;
   const start=Math.max(time,...(item.clips||[]).map(c=>c.start+c.length));
-  const c={id:crypto.randomUUID(),kind,start,length:2,from:0,to:1};
+  const c={id:crypto.randomUUID(),kind,start,length,from:0,to:1};
   if(kind==='pose'){
     c.pose=Object.fromEntries(['pose','jointAxes','joints','boneOverrides'].map(k=>[k,structuredClone(item[k])]));
     c.label=poseNames[item.pose]+'动作';c.color='#466880';
@@ -419,23 +446,30 @@ $('remove-clip').onclick=()=>{
 function drawPath() {
   for (const node of [...pathGuide.children]) { pathGuide.remove(node);node.geometry.dispose();node.material.dispose(); }
   const item=active(), draft=routeDraft?.points || item.path;
+  const color=item.type==='actor'?'#ff569f':'#59baff';
   const points=draft.map(p=>new T.Vector3(p[0],.026,p[2]));
-  if(points.length>1) pathGuide.add(new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color:'#9ac0ff'})));
+  if(points.length>1) pathGuide.add(new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color})));
   for(const point of points.filter((_,i)=>i===0||i===points.length-1)){
-    const marker=new T.Mesh(new T.RingGeometry(.07,.125,24),new T.MeshBasicMaterial({color:'#bcd4ff',side:T.DoubleSide,depthTest:true}));
+    const marker=new T.Mesh(new T.RingGeometry(.07,.125,24),new T.MeshBasicMaterial({color,side:T.DoubleSide,depthTest:true}));
     marker.userData.endpoint=true;marker.rotation.x=-Math.PI/2;marker.position.copy(point);pathGuide.add(marker);
   }
 }
 function draftUi() {
   const count=routeDraft?.points.length ?? 0;
+  for(const panel of document.querySelectorAll('header,.rail,.transport,#timeline,.view-switch,.view-tools'))panel.inert=!!routeDraft;
   stage.classList.toggle('drawing-route',!!routeDraft); $('route-tools').hidden=!routeDraft;
-  $('route-hint').textContent=count?'松开可续画，点完成保存':'按住地面拖动，画出路线';
+  $('route-hint').textContent=active().name+' · '+(count?'松开可续画，点完成保存':'按住地面拖动，画出路线');
   $('undo-point').disabled=count===0; $('finish-route').disabled=count<2;
   drawPath();
 }
 function beginRoute() {
   const item=active();
-  if (item.type==='prop'||item.keys?.length) return;
+  if(item.locked)return setStatus('请先在图层中解锁当前对象');
+  if(item.type==='prop')return setStatus('请先选中人物或机位');
+  if(item.keys?.length)return setStatus('当前机位已有关键帧，请新建机位再画线');
+  if(routeDraft)return;
+  closeInspector();
+  showPanel(null);
   seek(0);switchView(false);
   routeDraft={id:item.id, points:[], strokes:[]};
   orbit.enabled=transform.enabled=false;transform.detach();draftUi();
@@ -445,11 +479,12 @@ function endRoute(commit) {
   const {id,points}=routeDraft;routeDraft=null;
   if(commit&&points.length>=2){
     const item=get(id);
+    if(item.type==='actor'&&Math.hypot(points[0][0]-item.pos[0],points[0][2]-item.pos[2])>.05)points.unshift([...item.pos]);
     delete item.routeClips;
     item.path=points.map((p,i)=>i===0||i===points.length-1?p:p.map((v,j)=>(points[i-1][j]+2*v+points[i+1][j])/4));item.pos=[...points[0]];
     if(item.type==='actor') {if(!['walk','run'].includes(item.pose))item.pose='stand';item.attached=null;}
     setStatus(`已给「${item.name}」设置 ${points.length} 个路线点。点播放预演。`);
-    tracks();save();
+    safeShapes=null;tracks();save();
   }
   transform.enabled=orbit.enabled=true;select(id);draftUi();
 }
@@ -489,13 +524,21 @@ surface.addEventListener('lostpointercapture',event=>{
   if(routeDraft?.pointer===event.pointerId)delete routeDraft.pointer;
 });
 stage.addEventListener('pointerup',event=>{
-  if (routeDraft||cameraMode||recorder||jointDrag||event.button!==0||transform.axis||event.target.closest('button,#route-tools,#context-menu')||pointerTravel>5) return;
+  if (routeDraft||cameraMode||recorder||jointDrag||event.button!==0||transform.axis||event.target.closest('button,#dialogue,#command,#route-tools,#context-menu')||pointerTravel>5) return;
   const box=stage.getBoundingClientRect();
   raycaster.setFromCamera(new T.Vector2((event.clientX-box.left)/box.width*2-1,1-(event.clientY-box.top)/box.height*2),sceneCamera);
   const hit=raycaster.intersectObjects(data.items.filter(item=>!item.hidden&&!item.locked).map(item=>item.visual.root),true)[0];
   if(hit){
     let mesh=hit.object;while(mesh&&!mesh.userData.entity)mesh=mesh.parent;
-    if(mesh)select(mesh.userData.entity);
+    if(mesh){
+      select(mesh.userData.entity);
+      stage.classList.remove('idle');
+      if(active().type==='camera')openDetails();
+    }
+  }else if(event.target===surface){
+    closeInspector();
+    transform.detach();
+    stage.classList.add('idle');
   }
 });
 window.addEventListener('keydown',event=>{
@@ -629,7 +672,7 @@ function frame(now) {
     viewport.render(scene,filmCamera);viewport.setScissorTest(false);
   }else{
     viewport.setViewport(0,0,stage.clientWidth,stage.clientHeight);
-    grid.visible=pathGuide.visible=true;
+    grid.visible=!data.backdrop;pathGuide.visible=true;
     transform.getHelper().visible=!!transform.object&&!playing&&!active().locked&&inspectorTab!=='pose';
     for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=!item.hidden;
     viewport.render(scene,sceneCamera);
@@ -649,7 +692,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const dbPromise=new Promise(resolve=>{
-  const request=indexedDB.open('xinghe-director-studio-media',1);
+  const request=indexedDB.open('xinghe-spatial-v2-media',1);
   request.onupgradeneeded=()=>request.result.createObjectStore('media',{keyPath:'id'});
   request.onsuccess=()=>resolve(request.result);request.onerror=()=>resolve(null);
 });
@@ -715,12 +758,13 @@ $('record').onclick=()=>{
   mediaRecorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   mediaRecorder.onerror=()=>setStatus('录制失败，请重试。');
   mediaRecorder.onstop=()=>{
+    const interrupted=mediaRecorder.interrupted;
     stream.getTracks().forEach(t=>t.stop());recorder=null;seek(time);
     lockForRecording(false);iconButton($('record'),'record','录制参考视频');
     if(!chunks.length){setStatus('没有录到画面，请重试。');return;}
     const blob=new Blob(chunks,{type:mimeType});
     addMedia(blob,mimeType.startsWith('video/mp4')?'mp4':'webm',name);
-    setStatus('视频已存到参考素材。');
+    setStatus(interrupted?'碰撞导致录制中断，仅已录片段存入素材。':'视频已存到参考素材。');
   };
   seek(0);recorder=mediaRecorder;
   try{mediaRecorder.start();}
@@ -742,8 +786,11 @@ function actorThumbnail(type){
 }
 
 function showPanel(panel){
+  library.hidden=!panel;
+  $('backdrop-panel').hidden=panel!=='backdrop';
+  if(panel && innerWidth<=1120)closeInspector();
   $('scene-panel').hidden=panel!=='scene';$('asset-panel').hidden=!['actors','props'].includes(panel);$('camera-panel').hidden=panel!=='cameras';$('media-panel').hidden=panel!=='media';
-  $('library-title').textContent=({scene:'场景',actors:'添加角色',props:'道具',cameras:'添加机位',media:'参考素材'})[panel];
+  $('library-title').textContent=({backdrop:'场景',scene:'图层',actors:'添加角色',props:'道具',cameras:'添加机位',media:'参考素材'})[panel];
   document.querySelectorAll('[data-panel]').forEach(b=>b.ariaPressed=String(b.dataset.panel===panel));
   if(['actors','props'].includes(panel)){
     const entries=panel==='actors'?Object.entries(bodyTypes):Object.entries(propNames);
@@ -751,6 +798,8 @@ function showPanel(panel){
   }
 }
 function setInspector(tab){
+ if(tab==='pose'||tab==='motion')inspector.hidden=false;
+ if(!inspector.hidden&&innerWidth<=1120)showPanel(null);
  inspectorTab=tab;document.body.classList.toggle('pose-edit',tab==='pose');document.querySelector('.inspector').classList.toggle('pose-open',tab==='pose');for(const t of ['properties','pose','motion'])$(t+'-tab').hidden=t!==tab;
  document.querySelectorAll('[data-tab]').forEach(b=>b.ariaPressed=String(b.dataset.tab===tab));
  if(tab==='pose'){seek(time);transform.detach();syncPose();}else if(active()&&!cameraMode&&!active().locked)transform.attach(handle);
@@ -793,13 +842,18 @@ function restore(raw){
   if(item.type==='prop'&&!(item.kind in propNames))throw Error('未知道具');
   if(item.type==='camera'&&(!Number.isFinite(item.focal)||item.focal<=0||!Array.isArray(item.keys)||!item.keys.every(k=>Number.isFinite(k.time)&&Number.isFinite(k.focal)&&finiteArray(k.pos,3))))throw Error('机位格式不正确');
  }
+ if(next.backdrop){
+   const asset=next.backdrop;
+   if(typeof asset.name!=='string'||!(/^[a-f0-9]{64}$/).test(asset.hash)||!finiteArray([asset.scale,asset.angle,asset.x,asset.y,asset.z],5)||asset.scale<=0)throw Error('场景参数无效');
+ }
  if(!sizes[next.aspect]||!next.items.some(i=>i.id===next.camera&&i.type==='camera'))throw Error('画幅或主机位无效');
- seek(0);if(routeDraft)endRoute(false);transform.detach();
+ seek(0);safeScene=null;selectedClip=null;if(routeDraft)endRoute(false);transform.detach();
  for(const item of data.items){scene.remove(item.visual.root);item.tag?.remove();}
- data=next;currentId=data.items[0].id;data.items.forEach(mount);$('aspect').value=data.aspect;resizeFilm();lists();
+ data=next;syncBackdrop();currentId=data.items[0].id;data.items.forEach(mount);$('aspect').value=data.aspect;resizeFilm();lists();
 }
 function historyStep(delta){
  const next=historyIndex+delta;if(next<0||next>=history.length||recorder)return;
+ setStatus(delta<0?'已撤销':'已重做');
  restoring=true;try{restore(history[next]);historyIndex=next;save();}finally{restoring=false;}
 }
 let pointerStart=null,pointerTravel=0;
@@ -809,7 +863,7 @@ const endpointLabels={leftHand:'左手',rightHand:'右手',leftFoot:'左脚',rig
 const endpointChains={leftHand:['leftElbow','leftArm'],rightHand:['rightElbow','rightArm'],leftFoot:['leftKnee','leftLeg'],rightFoot:['rightKnee','rightLeg'],leftElbow:['leftArm'],rightElbow:['rightArm'],leftKnee:['leftLeg'],rightKnee:['rightLeg']};
 const endpointButtons={};
 function updateJointHandles(){
- const item=active(),enabled=inspectorTab!=='motion'&&!routeDraft&&item.type==='actor'&&item.visual.loaded&&!item.locked&&!item.hidden&&!playing&&!cameraMode&&!recorder;
+ const item=active(),enabled=inspectorTab==='pose'&&!routeDraft&&item.type==='actor'&&item.visual.loaded&&!item.locked&&!item.hidden&&!playing&&!cameraMode&&!recorder;
  $('joint-handles').hidden=!enabled;if(!enabled)return;
  for(const [name,button] of Object.entries(endpointButtons)){
   const endpoint=item.visual.endpoints[name];const p=endpoint.getWorldPosition(new T.Vector3()).project(sceneCamera);
@@ -855,7 +909,7 @@ function initializeEditor(){
   window.addEventListener('pointermove',dragMove);
   const finish=e=>{if(!jointDrag||jointDrag.name!==name||e.pointerId!==jointDrag.pointerId)return;e.stopPropagation();jointDrag=null;orbit.enabled=!cameraMode&&!routeDraft;b.classList.remove('dragging');syncPose();save();setStatus(label+'已调整，可继续拖动其他关节。');};window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
  }
- document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>showPanel(b.dataset.panel));
+ document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>showPanel(b.ariaPressed==='true'?null:b.dataset.panel));
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setInspector(b.dataset.tab));
  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{gizmoMode=b.dataset.mode;transform.setMode(gizmoMode);setInspector('properties');document.querySelectorAll('[data-mode]').forEach(x=>x.ariaPressed=String(x===b));select(currentId);});
  $('edit-joints').onclick=()=>{if(active().type!=='actor'){setStatus('请先选中人物。');return;}switchView(false);setInspector('pose');$('focus').click();};
@@ -878,7 +932,7 @@ function initializeEditor(){
  };
  $('export-project').onclick=()=>{const blob=new Blob([serialize()],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='导演台工程.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setStatus('工程已导出为 JSON，可继续编辑；截图是 PNG，录像是 MP4 / WebM。');};
  $('import-project').onclick=()=>$('project-file').click();$('project-file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5e6)throw Error('工程文件过大');restore(await file.text());save();setStatus('工程已打开。');}catch(error){setStatus('无法打开：'+error.message);}e.target.value='';};
- $('help').onclick=()=>window.open('../guide/','_blank','noopener');
+ $('help').onclick=()=>window.open(new URL('../guide/',document.baseURI),'_blank','noopener');
  function actorMenu(event,part){
    const menu=$('context-menu');menu.replaceChildren();
    const add=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{menu.hidden=true;fn()};menu.append(b)};
@@ -907,13 +961,168 @@ function initializeEditor(){
  });
  window.addEventListener('pointerdown',e=>{if(!e.target.closest('#context-menu'))$('context-menu').hidden=true;});
  window.addEventListener('keydown',e=>{
-  if(e.target.closest('input,select,textarea')||recorder)return;
+  if(e.target.closest('input,select,textarea')||recorder||routeDraft)return;
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey?1:-1);return;}
   const mode={w:'translate',e:'rotate',r:'scale'}[e.key.toLowerCase()];if(mode)document.querySelector('[data-mode='+mode+']').click();
   if(e.key.toLowerCase()==='f')$('focus').click();if(e.code==='Space'){e.preventDefault();$('play').click();}
   if(e.key==='Escape'){$('context-menu').hidden=true;}
  });
- showPanel('scene');
+ showPanel(null);
 }
 
-initializeEditor();initializeIcons();resizeStage();resizeFilm();lists();draftUi();save();requestAnimationFrame(frame);
+
+
+function renderEvents(){
+  const events=data.items.flatMap(item=>clipsFor(item).map(clip=>({item,clip})));
+  const list=$('events');
+  list.replaceChildren();
+  if(!events.length)list.textContent='先画一条路线，或在姿势面板把当前姿势做成动作。';
+  for(const {item,clip} of events.sort((a,b)=>a.clip.start-b.clip.start)){
+    const button=document.createElement('button');
+    button.textContent=item.name+' · '+clip.label+'  '+clip.start.toFixed(1)+'–'+(clip.start+clip.length).toFixed(1)+' 秒';
+    button.ariaPressed=String(selectedClip?.owner===item.id&&selectedClip.id===clip.id);
+    button.onclick=()=>{
+      selectedClip={owner:item.id,id:clip.id};
+      seek(clip.start);select(item.id);tracks();
+    };
+    list.append(button);
+  }
+}
+
+function initSnapshots(){
+  const storageKey=key+'.snapshots';
+  const form=$('snapshot-form'),list=$('snapshot-list');
+  function read(){return JSON.parse(localStorage.getItem(storageKey)||'[]');}
+  function draw(){
+    list.replaceChildren();
+    for(const entry of read()){
+      const row=document.createElement('div');
+      const load=document.createElement('button'),remove=document.createElement('button');
+      load.textContent=entry.name;
+      load.title='恢复快照，可撤销';
+      load.onclick=()=>{
+        try{restore(entry.scene);save();setStatus('已恢复 '+entry.name+'，可撤销');}
+        catch(error){setStatus(error.message);}
+      };
+      remove.textContent='×';
+      remove.title='删除快照';
+      remove.onclick=()=>{
+        if(!confirm('删除快照「'+entry.name+'」？'))return;
+        localStorage.setItem(storageKey,JSON.stringify(read().filter(s=>s.id!==entry.id)));
+        draw();
+      };
+      row.append(load,remove);list.append(row);
+    }
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const input=form.querySelector('input');
+    try{
+      const entries=read();
+      entries.unshift({id:crypto.randomUUID(),name:input.value.trim()||new Date().toLocaleString(),scene:serialize()});
+      localStorage.setItem(storageKey,JSON.stringify(entries));
+      draw();input.value='';setStatus('快照已保存到当前浏览器');
+    }catch{setStatus('快照保存失败，请先下载工程备份');}
+  };
+  try{draw();}catch{setStatus('浏览器无法读取本地快照');}
+}
+
+function closeInspector(){
+  inspector.hidden=true;
+  setInspector('properties');
+}
+function openDetails(){
+  inspector.hidden=false;
+  setInspector('properties');
+  select(currentId);
+}
+function initWorkspace(){
+  initSnapshots();
+  $('event-toggle').onclick=()=>{
+    $('events').hidden=!$('events').hidden;
+    $('tracks').hidden=!$('events').hidden;
+    $('event-toggle').ariaPressed=String(!$('events').hidden);
+    $('event-toggle').textContent=$('events').hidden?'事件':'切回轨道';
+  };
+  iconButton(document.querySelector('[data-panel=backdrop]'),'window','场景',true);
+  $('import-scene').onclick=()=>$('scene-file').click();
+  iconButton($('pencil'),'pencil','画笔',true);
+  iconButton($('help'),'help','帮助',true);
+  for(const [panel,label] of Object.entries({scene:'图层',actors:'人物',props:'道具',cameras:'机位',media:'素材'})){
+    const button=document.querySelector('[data-panel='+panel+']');
+    const caption=document.createElement('small');
+    caption.textContent=label;
+    button.append(caption);
+  }
+  $('pencil').onclick=beginRoute;
+  $('details').onclick=()=>inspector.hidden?openDetails():closeInspector();
+  library.querySelector('.dismiss').onclick=()=>showPanel(null);
+  inspector.querySelector('.dismiss').onclick=closeInspector;
+  for(const id of ['camera-list','add-camera']){
+    $(id).addEventListener(id==='camera-list'?'change':'click',openDetails);
+  }
+  const suggestions=$('suggestions');
+  suggestions.textContent='本地指令 · 点击填入示例';
+  for(const example of ['让A用4秒去找B','让A沿粉色路径跑去找B','让B挥手','让A踢腿3秒','俯视图','机位视角','撤销','播放']){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=example;
+    b.onclick=()=>{$('prompt').value=example;suggestions.hidden=true;$('prompt').focus();};
+    suggestions.append(b);
+  }
+  $('examples').onclick=()=>suggestions.hidden=!suggestions.hidden;
+  document.addEventListener('pointerdown',e=>{
+    if(!e.target.closest('#command'))suggestions.hidden=true;
+  });
+  setupDialogue({
+    execute:runCommand, notify:setStatus,
+    context:()=>({
+      selected:active().name,time,poses:Object.values(poseNames),
+      items:data.items.map(i=>({name:i.name,type:i.type,position:i.visual.root.position.toArray(),path:!!i.path.length,pose:i.pose}))
+    })
+  });
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||recorder)return;
+    suggestions.hidden=true;
+    $('dialogue').hidden=true;showPanel(null);closeInspector();
+    $('prompt').blur();
+  });
+}
+
+function runCommand(text){
+  if(recorder||routeDraft)throw Error('请先结束绘制或录制');
+  if(text==='撤销')return historyStep(-1);
+  if(text==='播放')return play();
+  if(text==='暂停')return seek(time);
+  if(text==='俯视图')return $('top-view').click();
+  if(text==='机位视角')return switchView(true);
+  if(text==='导演视角')return switchView(false);
+  if(!allModelsReady())throw Error('请等待人物加载完成');
+  const actors=data.items.filter(item=>item.type==='actor'&&!item.hidden);
+  const request=parseCommand(text,actors,actors.includes(active())?active():null,poseNames);
+  const {actor,target,pose,seconds}=request;
+  if(actor.locked)throw Error('请先在图层解锁'+actor.name);
+  if(target){
+    if(target.path.length||target.attached)throw Error('当前指令支持前往静止、独立站位的角色');
+    const route=planApproach(request);
+    seek(0);
+    Object.assign(actor,route,{begin:0,pose:request.run?'run':'stand',attached:null});
+    delete actor.routeClips;
+    select(actor.id);
+    tracks();save();
+    if(get(actor.id)!==actor)return;
+    setStatus(actor.name+' → '+target.name+' · '+route.seconds+' 秒，可撤销');
+    play();
+  }else{
+    select(actor.id);
+    applyPose(pose);
+    if(seconds && get(actor.id)===actor){
+      addTimedClip('pose',seconds);
+      play();
+    }
+  }
+}
+
+const syncBackdrop=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
+syncBackdrop();
+initializeEditor();initializeIcons();initWorkspace();resizeStage();resizeFilm();lists();draftUi();save();
+transform.detach();stage.classList.add('idle');requestAnimationFrame(frame);
