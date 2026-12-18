@@ -4,7 +4,7 @@ import {samplePath} from './scene/scene.js?v=sequence1';
 const compact = value => value.replace(/\s/g,'').toUpperCase();
 const verbs = ['跑过去找','跑去找','跑向','跑到','去找一下','去找','走向','走到','来到','靠近','找到'];
 const embraces = ['拥抱一下','拥抱','抱住','抱一抱','抱抱'];
-const routePrefix = /^(?:沿着?|顺着|跟着|依照|依据|根据|按照?|沿用)(?:我)?(?:刚才|已经|之前)?(?:画好|画出|绘制|标注|画|指定|规划|现有)?的?(?:这条|该)?(?:粉色|粉红色)?的?(?:路径|路线|轨迹|线路|线)(?:1)?[，,]?/;
+const routePrefix = /^(?:沿着?|顺着|跟着|依照|依据|根据|按照?|沿用)(?:我)?(?:刚才|已经|之前)?(?:画好|画出|绘制|标注|画|指定|规划|现有)?的?(?:这条|该)?(?:(?:粉红|粉|红|蓝|绿|黄|橙|紫|青|白|黑)色?)?的?(?:路径|路线|轨迹|线路|线)(?:1)?[，,]?/;
 const connectors = /^(?:[，,。；;！!、]|紧接着|接下来|然后|接着|随后|之后|并且|并|再|先)+/;
 
 export function parseCommand(text,actors,selected,poses){
@@ -87,8 +87,8 @@ export function parseCommand(text,actors,selected,poses){
 
 export function planApproach({actor,target,move={},steps}){
   const {along,run,front,seconds}=move;
-  if(along&&actor.path.length<2)throw Error('请先为'+actor.name+'画一条粉色路线');
-  const path=along?actor.path.map(point=>[...point]):[[...actor.pos]];
+  if(along&&actor.path.length<2)throw Error('请先为'+actor.name+'画一条路线');
+  const path=along?(actor.drawnPath||actor.path).map(point=>[...point]):[[...actor.pos]];
   const moving=target.path.length>1&&['stand','walk','run'].includes(target.pose);
   const clips=moving?[...routeClips(target)].sort((a,b)=>a.start-b.start):[];
   const end=clips.reduce((n,c)=>Math.max(n,c.start+c.length),0);
@@ -126,9 +126,19 @@ export function compileSteps(request,start,yaw){
     if(pose==='hug')pose=crouched?'lowHug':'hug';
     const length=seconds??(pose==='squat'?1:1.5);
     const clip={id:crypto.randomUUID(),kind:'pose',start,length,from:0,to:1,label,color:'#466880',
-      pose:{pose},transition:{previous,yaw}};
+      routeAction:!!request.target,pose:{pose},transition:{previous,yaw}};
     start+=length;
     previous=pose;
     return clip;
+  });
+}
+
+// Older projects only identify a route sequence by its contiguous arrival actions.
+export function keepIndependentClips(actor){
+  let arrival=actor.begin+actor.seconds;
+  return [...(actor.clips||[])].sort((a,b)=>a.start-b.start).filter(c=>{
+    const linked=c.routeAction??(actor.path.length>1&&c.transition&&Math.abs(c.start-arrival)<.001);
+    if(linked)arrival=c.start+c.length;
+    return !linked;
   });
 }

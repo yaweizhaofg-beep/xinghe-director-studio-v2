@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseCommand,compileSteps,planApproach} from '../director-studio/commands.js';
+import {parseCommand,compileSteps,planApproach,keepIndependentClips} from '../director-studio/commands.js';
 import {poseNames} from '../director-studio/scene/scene.js?v=sequence1';
 
 const actors=['小林','小包','小林子','角色B'].map((name,i)=>({
@@ -29,15 +29,25 @@ assert.deepEqual(actors,snapshot);
 const painted=parse('让小林根据路线去找小包并走到小包面前蹲下来拥抱小包');
 assert.equal(painted.move.along,true);
 assert.equal(painted.move.front,true);
-assert.throws(()=>planApproach(painted),/小林画一条粉色路线/);
+assert.throws(()=>planApproach(painted),/小林画一条路线/);
 actors[0].path=[[0,0,0],[.3,0,.7],[.9,0,.8],[1.6,0,0]];
 const original=structuredClone(actors[0].path);
 const approach=planApproach(painted);
 assert.deepEqual(approach.path.slice(0,3),original.slice(0,3));
 assert.deepEqual(actors[0].path,original);
 assert.deepEqual(compileSteps(painted,approach.seconds,approach.yaw).map(c=>c.pose.pose),['squat','lowHug']);
-for(const prefix of ['按照我画的路线','沿着粉色路径','顺着轨迹','按这条线','根据路线，']){
+for(const prefix of ['按照我画的路线','沿着粉色路径','按蓝色路线','顺着轨迹','按这条线','根据路线，']){
   const command=parse('让小林'+prefix+'用4秒去找小包并走到小包面前');
   assert.equal(command.move.along,true);
   assert.equal(command.move.seconds,4);
 }
+
+const generated=compileSteps(painted,4,0);
+const manual={start:1,length:2};
+const prior={begin:0,seconds:4,path:original,clips:[manual,...generated]};
+assert.deepEqual(keepIndependentClips(prior),[manual]);
+generated[0].routeAction=false;
+assert.deepEqual(keepIndependentClips(prior),[manual,generated[0]]);
+for(const clip of generated)delete clip.routeAction;
+assert.deepEqual(keepIndependentClips(prior),[manual]);
+assert.deepEqual(planApproach({...painted,actor:{...actors[0],drawnPath:original,path:approach.path}}),approach);

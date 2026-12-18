@@ -1,7 +1,7 @@
 // Source intervals preserve motion continuity when a clip is split or retimed.
 export function routeClips(item) {
   if (item.path.length < 2) return [];
-  return item.routeClips || [{id:'route',kind:'route',label:'路线',start:item.begin,length:item.seconds,from:0,to:1,color:'#896345'}];
+  return item.routeClips || [{id:'route',kind:'route',label:'路线',start:item.begin,length:item.seconds,from:0,to:1,color:item.routeColor||'#896345'}];
 }
 export function clipsFor(item) { return [...routeClips(item), ...(item.clips || [])]; }
 export function phase(clip,time) {

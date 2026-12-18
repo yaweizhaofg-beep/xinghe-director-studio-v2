@@ -1,7 +1,7 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
 import {setupDialogue} from './dialogue.js?v=sequence1';
-import {parseCommand, planApproach, compileSteps} from './commands.js?v=route2';
+import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=edit1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=palm2';
@@ -404,7 +404,9 @@ function play() {
 
 function editable(item,c){
   if(c.kind==='route')item.routeClips??=routeClips(item);
-  return (c.kind==='route'?item.routeClips:item.clips).find(v=>v.id===c.id);
+  const clip=(c.kind==='route'?item.routeClips:item.clips).find(v=>v.id===c.id);
+  if(clip.transition)clip.routeAction=false;
+  return clip;
 }
 function overlaps(item,c,start,length){
   return clipsFor(item).some(o=>o.kind===c.kind&&o.id!==c.id&&start<o.start+o.length-.00001&&start+length>o.start+.00001);
@@ -444,8 +446,10 @@ function tracks() {
         };
         clip.onpointerup=ev=>{
           clip.onpointermove=clip.onpointerup=null;
-          if(!overlaps(item,c,next,c.length)){editable(item,c).start=next;}
-          else setStatus('同一轨道的片段不能重叠。');
+          if(next!==initial){
+            if(!overlaps(item,c,next,c.length))editable(item,c).start=next;
+            else setStatus('同一轨道的片段不能重叠。');
+          }
           selectedClip={id:c.id,owner:item.id};
           if(Math.abs(ev.clientX-origin)<4)seek(Math.max(c.start,Math.min(c.start+c.length,(ev.clientX-lane.getBoundingClientRect().left)/lane.clientWidth*range)));
           select(item.id);tracks();save();
@@ -493,14 +497,16 @@ $('split-clip').onclick=()=>{
 };
 $('remove-clip').onclick=()=>{
   const c=selection();if(!c)return;const item=get(selectedClip.owner);
-  if(c.kind==='route'){item.routeClips=routeClips(item).filter(o=>o.id!==c.id);if(!item.routeClips.length)item.path=[];}
+  if(c.kind==='route'){item.routeClips=routeClips(item).filter(o=>o.id!==c.id);if(!item.routeClips.length){item.path=[];delete item.drawnPath;}}
   else item.clips=item.clips.filter(o=>o.id!==c.id);
   selectedClip=null;finishEdit();
 };
 function drawPath() {
   for (const node of [...pathGuide.children]) { pathGuide.remove(node);node.geometry.dispose();node.material.dispose(); }
   const item=active(), draft=routeDraft?.points || item.path;
-  const color=item.type==='actor'?'#ff569f':'#59baff';
+  const color=routeDraft?.color||routeColor(item);
+  $('edit-route').hidden=item.path.length<2||item.type==='prop';
+  syncPins(draft,color);
   const points=draft.map(p=>new T.Vector3(p[0],.026,p[2]));
   if(points.length>1) pathGuide.add(new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color})));
   for(const point of points.filter((_,i)=>i===0||i===points.length-1)){
@@ -508,12 +514,80 @@ function drawPath() {
     marker.userData.endpoint=true;marker.rotation.x=-Math.PI/2;marker.position.copy(point);pathGuide.add(marker);
   }
 }
+const routeColor=item=>item.routeColor||(item.type==='actor'?'#ff569f':'#59baff');
+let dragPin=null;
+function syncPins(points,color){
+  const layer=$('route-pins');
+  layer.style.setProperty('--ink',color);
+  const last=points.length-1, segments=routeDraft?Math.min(8,last):1;
+  const key=[last,segments,!!routeDraft].join('/');
+  if(layer.dataset.key===key)return;
+  layer.dataset.key=key;
+  layer.replaceChildren();
+  if(last<1)return;
+  for(let n=0;n<=segments;n++){
+    const index=Math.round(n*last/segments);
+    const pin=document.createElement('button');
+    pin.dataset.index=index;
+    pin.textContent=n===0?'起':n===segments?'终':'';
+    pin.title=routeDraft?'拖动调整路线':'编辑路线';
+    pin.onpointerdown=e=>{
+      e.stopPropagation();
+      if(!routeDraft||e.button!==0||routeDraft.pointer!=null||dragPin)return;
+      const origin=groundHit(e);
+      if(!origin)return;
+      dragPin={index,origin,id:e.pointerId,points:routeDraft.points};
+      pin.setPointerCapture(e.pointerId);
+    };
+    pin.onclick=e=>{e.stopPropagation();if(!routeDraft)beginRoute();};
+    pin.onpointermove=e=>{
+      if(!dragPin||dragPin.id!==e.pointerId||!routeDraft)return;
+      const hit=groundHit(e);
+      if(!hit)return;
+      const {origin,points:base}=dragPin;
+      if(routeDraft.points===base)rememberRoute();
+      const delta=hit.sub(origin);
+      routeDraft.points=base.map(([x,y,z],i)=>{
+        const weight=Math.max(0,1-Math.abs(i-index)/Math.max(1,last/segments));
+        return [x+delta.x*weight,y,z+delta.z*weight];
+      });
+      draftUi();
+    };
+    pin.onlostpointercapture=()=>{dragPin=null;};
+    layer.append(pin);
+  }
+}
+function positionPins(){
+  const layer=$('route-pins');
+  layer.hidden=cameraMode||playing||!!recorder||active().hidden;
+  if(layer.hidden)return;
+  const points=routeDraft?.points||active().path;
+  for(const pin of layer.children){
+    const point=points[pin.dataset.index];
+    if(!point){pin.hidden=true;continue;}
+    const v=new T.Vector3(point[0],.026,point[2]).project(sceneCamera);
+    pin.hidden=Math.abs(v.z)>1;
+    pin.style.left=(50+50*v.x)+'%';
+    pin.style.top=(50-50*v.y)+'%';
+  }
+}
+function rememberRoute(){
+  const {points,color,strokes,fresh}=routeDraft;
+  strokes.push({points:points.slice(),color,fresh});
+  if(strokes.length>40)strokes.shift();
+}
 function draftUi() {
   const count=routeDraft?.points.length ?? 0;
   for(const panel of document.querySelectorAll('header,.rail,.transport,#timeline,.view-switch,.view-tools'))panel.inert=!!routeDraft;
   stage.classList.toggle('drawing-route',!!routeDraft); $('route-tools').hidden=!routeDraft;
-  $('route-hint').textContent=active().name+' · '+(count?'松开可续画，点完成保存':'按住地面拖动，画出路线');
-  $('undo-point').disabled=count===0; $('finish-route').disabled=count<2;
+  if(routeDraft){
+    $('route-hint').textContent=active().name+' · '+(count>1?'拖点调整，空白处续画':'按住地面画路线');
+    $('undo-point').disabled=!routeDraft.strokes.length;
+    $('finish-route').disabled=$('reverse-route').disabled=count<2;
+    $('redraw').disabled=!count;
+    $('delete-route').hidden=!active().path.length;
+    $('route-color').value=routeDraft.color;
+  }
   drawPath();
 }
 function beginRoute() {
@@ -525,43 +599,67 @@ function beginRoute() {
   closeInspector();
   showPanel(null);
   seek(0);switchView(false);
-  routeDraft={id:item.id, points:[], strokes:[]};
+  routeDraft={id:item.id,points:structuredClone(item.path),color:routeColor(item),fresh:!item.path.length,strokes:[]};
   orbit.enabled=transform.enabled=false;transform.detach();draftUi();
 }
 function endRoute(commit) {
   if (!routeDraft) return;
-  const {id,points}=routeDraft;routeDraft=null;
+  const {id,points,color,fresh}=routeDraft;
+  routeDraft=dragPin=null;
   if(commit&&points.length>=2){
     const item=get(id);
-    if(item.type==='actor'&&Math.hypot(points[0][0]-item.pos[0],points[0][2]-item.pos[2])>.05)points.unshift([...item.pos]);
-    delete item.routeClips;
-    item.path=points.map((p,i)=>i===0||i===points.length-1?p:p.map((v,j)=>(points[i-1][j]+2*v+points[i+1][j])/4));item.pos=[...points[0]];
-    if(item.type==='actor') {if(!['walk','run'].includes(item.pose))item.pose='stand';item.attached=null;}
-    setStatus(`已给「${item.name}」设置 ${points.length} 个路线点。点播放预演。`);
-    safeShapes=null;tracks();save();
+    if(fresh)delete item.routeClips;
+    if(color!==routeColor(item))for(const clip of item.routeClips||[])clip.color=color;
+    item.routeColor=color;
+    if(fresh||JSON.stringify(points)!==JSON.stringify(item.path)){
+      delete item.drawnPath;
+      item.path=points;
+      item.pos=[...points[0]];
+      if(item.type==='actor'){if(!['walk','run'].includes(item.pose))item.pose='stand';item.attached=null;}
+    }
+    setStatus('路线已更新，可撤销');
+    safeShapes=null;selectedClip=null;tracks();save();
   }
   transform.enabled=orbit.enabled=true;select(id);draftUi();
 }
-$('draw-route').onclick=beginRoute;
-$('undo-point').onclick=()=>{routeDraft.points.length=routeDraft.strokes.pop()??0;draftUi();};
+$('edit-route').onclick=$('draw-route').onclick=beginRoute;
+$('undo-point').onclick=()=>{const prior=routeDraft.strokes.pop();if(prior){Object.assign(routeDraft,prior);draftUi();}};
+$('route-color').oninput=e=>{rememberRoute();routeDraft.color=e.target.value;draftUi();};
+$('redraw').onclick=()=>{rememberRoute();routeDraft.points=[];routeDraft.fresh=true;draftUi();};
+$('reverse-route').onclick=()=>{
+  rememberRoute();
+  routeDraft.points.reverse();draftUi();
+};
 $('finish-route').onclick=()=>endRoute(true);
 $('cancel-route').onclick=()=>endRoute(false);
-$('clear-route').onclick=()=>{active().path=[];delete active().routeClips; select(currentId);tracks();save();};
+$('delete-route').onclick=$('clear-route').onclick=()=>{
+  if(active().locked)return setStatus('请先解锁');
+  if(routeDraft)endRoute(false);
+  const item=active();
+  item.path=[];delete item.routeClips;delete item.drawnPath;
+  selectedClip=null;select(currentId);tracks();save();setStatus('已删除路线，保留动作。可撤销');
+};
 const surface=viewport.domElement;
-function markGround(event, minDistance){
+function groundHit(event){
   const box=surface.getBoundingClientRect();
   raycaster.setFromCamera(new T.Vector2(2*(event.clientX-box.left)/box.width-1,1-2*(event.clientY-box.top)/box.height),sceneCamera);
   const hit=raycaster.ray.intersectPlane(floorPlane,new T.Vector3());
   if(!hit||Math.abs(hit.x)>20||Math.abs(hit.z)>20)return;
+  return hit;
+}
+function markGround(event,minDistance){
+  const hit=groundHit(event);
+  if(!hit)return;
   const last=routeDraft.points.at(-1);
   if(last&&Math.hypot(hit.x-last[0],hit.z-last[2])<minDistance)return;
   routeDraft.points.push([hit.x,get(routeDraft.id).pos[1],hit.z]);
   draftUi();
 }
 surface.addEventListener('pointerdown',event=>{
-  if(!routeDraft||event.button!==0||routeDraft.pointer!=null)return;
+  if(!routeDraft||dragPin||event.button!==0||routeDraft.pointer!=null)return;
   routeDraft.pointer=event.pointerId;
-  routeDraft.strokes.push(routeDraft.points.length);
+  rememberRoute();
+  if(!routeDraft.points.length&&active().type==='actor')routeDraft.points.push([...active().pos]);
   surface.setPointerCapture(event.pointerId);
   markGround(event,.01);
 });
@@ -571,7 +669,13 @@ surface.addEventListener('pointermove',event=>{
 surface.addEventListener('pointerup',event=>{
   if(routeDraft?.pointer!==event.pointerId)return;
   markGround(event,.01);
-  if(routeDraft.strokes.at(-1)===routeDraft.points.length)routeDraft.strokes.pop();
+  const first=routeDraft.strokes.at(-1)?.points.length;
+  if(first===routeDraft.points.length)routeDraft.strokes.pop();
+  else {
+    const points=routeDraft.points;
+    routeDraft.points=points.map((p,i)=>i<=first||i===points.length-1?p:p.map((v,j)=>(points[i-1][j]+2*v+points[i+1][j])/4));
+    draftUi();
+  }
   delete routeDraft.pointer;
 });
 surface.addEventListener('lostpointercapture',event=>{
@@ -601,7 +705,7 @@ window.addEventListener('keydown',event=>{
 function move(item,next) {
   const origin=item.type==='actor'&&item.path.length>1&&['stand','walk','run'].includes(item.pose)?samplePath(item.path,routePhase(item,time)).point:item.pos;
   const delta=next.map((n,i)=>n-origin[i]); item.pos=item.pos.map((n,i)=>n+delta[i]);
-  item.path=item.path.map(p=>p.map((n,i)=>n+delta[i]));
+  for(const key of ["path","drawnPath"])if(item[key])item[key]=item[key].map(p=>p.map((n,i)=>n+delta[i]));
   if(item.type==='camera'&&item.keys.length){
     const previous=item.keys.find(k=>Math.abs(k.time-time)<.02);
     if(previous)previous.pos=[...next];
@@ -789,6 +893,7 @@ function frame(now) {
   for(const marker of pathGuide.children.filter(n=>n.userData.endpoint)){
     marker.visible=!data.items.some(i=>i.type==='actor'&&!i.hidden&&Math.hypot(i.visual.root.position.x-marker.position.x,i.visual.root.position.z-marker.position.z)<.27*(i.scale?.[0]||1));
   }
+  positionPins();
   updateJointHandles();
   filmCamera.updateMatrixWorld();
   grid.visible=pathGuide.visible=transform.getHelper().visible=false;
@@ -988,6 +1093,7 @@ function restore(raw){
  const ids=new Set();
  for(const item of next.items){
   if(typeof item.id!=='string'||ids.has(item.id)||typeof item.name!=='string'||!['actor','prop','camera'].includes(item.type)||!finiteArray(item.pos,3)||!Array.isArray(item.path)||!item.path.every(p=>finiteArray(p,3))||!Number.isFinite(item.begin)||!Number.isFinite(item.seconds)||item.seconds<=0)throw Error('工程对象格式不正确');
+  if(item.drawnPath&&(!Array.isArray(item.drawnPath)||!item.drawnPath.every(p=>finiteArray(p,3))))throw Error('原始路线格式错误');
   ids.add(item.id);
   for(const clip of [...(item.clips||[]),...(item.routeClips||[])]){
     if(!['route','pose','camera'].includes(clip.kind)||typeof clip.id!=='string'||![clip.start,clip.length,clip.from,clip.to].every(Number.isFinite)||clip.start<0||clip.length<=0||clip.from<0||clip.to>1||clip.to<clip.from)throw Error('片段数据不正确');
@@ -1083,7 +1189,7 @@ function initializeEditor(){
  }
  $('uniform-scale').oninput=e=>{if(active().locked)return;active().scale=Array(3).fill(e.target.valueAsNumber);};$('uniform-scale').onchange=()=>{select(currentId);save();};
  $('actor-color').oninput=e=>{const item=active();if(item.locked)return;item.color=e.target.value;item.visual.root.traverse(n=>{if(n.isMesh&&n.material?.color)n.material.color.set(item.color);});};$('actor-color').onchange=save;
- $('duplicate').onclick=()=>{const old=active();const {visual,tag,...plain}=old;const item=structuredClone(plain);item.id=crypto.randomUUID();item.name+=' 副本';item.pos[0]+=1.3;item.path=item.path.map(p=>[p[0]+1.3,p[1],p[2]]);item.locked=false;data.items.push(item);mount(item);currentId=item.id;lists();save();};
+ $('duplicate').onclick=()=>{const old=active();const {visual,tag,...plain}=old;const item=structuredClone(plain);item.id=crypto.randomUUID();item.name+=' 副本';item.pos[0]+=1.3;delete item.drawnPath;item.path=item.path.map(p=>[p[0]+1.3,p[1],p[2]]);item.locked=false;data.items.push(item);mount(item);currentId=item.id;lists();save();};
  $('delete').onclick=()=>{
   const item=active();if(item.locked)return;if(item.type==='camera'&&data.items.filter(i=>i.type==='camera').length===1){setStatus('至少保留一个机位。');return;}
   scene.remove(item.visual.root);item.tag?.remove();data.items=data.items.filter(i=>i!==item);for(const i of data.items){if(i.attached===item.id)i.attached=null;if(i.aim===item.id)i.aim='';}
@@ -1285,12 +1391,15 @@ function runCommand(text){
   }
   if(target?.attached)throw Error(target.name+' 正在使用道具，请先让该角色离开道具');
   const route=target?planApproach(request):null;
+  const prior=actor.clips||[];
+  const existing=route?keepIndependentClips(actor):prior;
+  if(route)route.begin=Math.max(route.begin,...existing.map(c=>c.start+c.length));
   const start=route?route.begin+route.seconds:Math.max(time,...clipsFor(actor).map(c=>c.start+c.length));
   const clips=compileSteps(request,start,route?.yaw??actor.visual.root.rotation.y);
-  const existing=actor.clips||[];
-  if((clips.length&&existing.some(c=>c.start+c.length>start))||(route&&existing.some(c=>c.transition)))throw Error('已有动作与新片段重叠，请先在时间轴移开已有动作');
   seek(route?0:start);
   if(route){
+    if(request.move?.along)actor.drawnPath??=actor.path;
+    else delete actor.drawnPath;
     actor.path=route.path;
     actor.begin=route.begin;
     actor.seconds=route.seconds;
@@ -1303,7 +1412,7 @@ function runCommand(text){
   select(actor.id);tracks();save();
   if(get(actor.id)!==actor)throw Error('起点发生碰撞，请调整站位');
   const summary=[target&&'走近'+target.name,...steps.map(step=>step.label)].filter(Boolean).join(' → ');
-  setStatus(actor.name+' · '+summary+'，可撤销');
+  setStatus(actor.name+' · '+summary+(existing.length<prior.length?'，已替换上次走位动作':'')+'，可撤销');
   play();
 }
 

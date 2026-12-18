@@ -91,3 +91,15 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #objects{position:relative;grid-template-columns:minmax(0,1fr)}
 #objects .layer-name{flex:1;min-width:0;cursor:text}
 #objects #layer-editor{position:absolute;right:4px;z-index:2;width:auto;min-width:0;padding:0 5px;color:white;background:#22232c;outline:1px solid #ffad68;border-radius:4px}
+
+#route-pins{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+#route-pins button{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);touch-action:none;cursor:pointer;border:2px solid var(--ink);border-radius:50%;background:#171921;color:white;font:bold 12px system-ui;width:26px;height:26px;padding:0;box-shadow:0 1px 4px #0008}
+#route-pins button:empty{width:13px;height:13px;background:var(--ink);border-color:white}
+#route-pins button:first-child{transform:translate(-100%,-50%)}
+#route-pins button:last-child{transform:translate(0,-50%)}
+.drawing-route #route-pins button{cursor:grab}
+#route-pins button:hover{box-shadow:0 0 0 5px #ffffff40}
+#route-tools label{display:flex;align-items:center;gap:6px;padding:0 6px}
+#route-color{width:30px;height:28px;padding:0;cursor:pointer}
+#delete-route{color:#ffa59c}
+#route-tools{justify-content:center}
