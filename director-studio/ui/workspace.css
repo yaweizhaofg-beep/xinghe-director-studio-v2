@@ -74,3 +74,10 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 .drawing-route #dialogue,.filming #dialogue{display:none}
 #command:has(#chat-toggle) #examples{border-left:1px solid #ffffff25;border-radius:0}
 #command>button{white-space:nowrap}
+#blender-tools{border-bottom:1px solid var(--line);padding:8px 0;margin:0 0 12px}
+#blender-tools summary{cursor:pointer;font-size:14px;color:#ffbc85}
+#blender-tools a{color:#ffbc85}
+#blender-tools select{max-width:105px}
+#blender-tools #send-job{background:#ffa65e;color:#24170e}
+#backdrop-panel #retain-placement{width:auto}
+#backdrop-panel label:has(#retain-placement){justify-content:start}

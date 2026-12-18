@@ -36,7 +36,7 @@ export function setupDialogue({execute,context,notify}){
       const headers={'Content-Type':'application/json'};
       const key=$('model-key').value.trim();
       if(key)headers.Authorization='Bearer '+key;
-      const system='你是导演助手。结合当前场景和对话理解指代。可以用中文解释或追问。若需操作，只返回一条 JSON {"command":"指令"}。可用指令：让角色A用4秒去找角色B、让角色A沿粉色路径跑去找角色B、让角色A挥手、让角色A踢腿3秒、播放、暂停、撤销、俯视图、机位视角、导演视角。可替换角色全名、秒数和姿势。不要编造不支持的功能。当前场景：'+JSON.stringify(context());
+      const system='你是导演助手。结合当前场景和对话理解指代。可以用中文解释或追问。若需操作，只返回一条 JSON {"command":"指令"}。可用指令：搭建办公室，宽20米，深24米，4排（也支持车站大厅、宫殿正厅；仅填入参数，由用户确认发送）、让角色A用4秒去找角色B、让角色A沿粉色路径跑去找角色B、让角色A挥手、让角色A踢腿3秒、播放、暂停、撤销、俯视图、机位视角、导演视角。可替换角色全名、秒数和姿势。不要编造不支持的功能。当前场景：'+JSON.stringify(context());
       pending=true;input.placeholder='正在等待模型回复…';
       const response=await fetch(url,{method:'POST',headers,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000),
         body:JSON.stringify({model,messages:[{role:'system',content:system},...previous,{role:'user',content:text}]})});

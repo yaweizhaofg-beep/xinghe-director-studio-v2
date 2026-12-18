@@ -1,5 +1,6 @@
-import {setupBackdrop,stationSettings} from './scene/backdrop.js';
-import {setupDialogue} from './dialogue.js';
+import {setupBlender} from './scene/blender.js';
+import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
+import {setupDialogue} from './dialogue.js?v=link1';
 import {parseCommand, planApproach} from './commands.js';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
@@ -1063,7 +1064,7 @@ function initWorkspace(){
   }
   const suggestions=$('suggestions');
   suggestions.textContent='本地指令 · 点击填入示例';
-  for(const example of ['让A用4秒去找B','让A沿粉色路径跑去找B','让B挥手','让A踢腿3秒','俯视图','机位视角','撤销','播放']){
+  for(const example of ['搭建办公室，宽20米，深24米，4排','让A用4秒去找B','让A沿粉色路径跑去找B','让B挥手','让A踢腿3秒','俯视图','机位视角','撤销','播放']){
     const b=document.createElement('button');
     b.type='button';b.textContent=example;
     b.onclick=()=>{$('prompt').value=example;suggestions.hidden=true;$('prompt').focus();};
@@ -1090,6 +1091,7 @@ function initWorkspace(){
 
 function runCommand(text){
   if(recorder||routeDraft)throw Error('请先结束绘制或录制');
+  if(planScene(text)){$('dialogue').hidden=true;return;}
   if(text==='撤销')return historyStep(-1);
   if(text==='播放')return play();
   if(text==='暂停')return seek(time);
@@ -1122,7 +1124,9 @@ function runCommand(text){
   }
 }
 
-const syncBackdrop=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
+const {sync:syncBackdrop,load:loadBackdrop}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
+const planScene=setupBlender({openPanel:()=>showPanel('backdrop'),notify:setStatus,
+  load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
 syncBackdrop();
 initializeEditor();initializeIcons();initWorkspace();resizeStage();resizeFilm();lists();draftUi();save();
 transform.detach();stage.classList.add('idle');requestAnimationFrame(frame);

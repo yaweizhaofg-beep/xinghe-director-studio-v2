@@ -90,19 +90,35 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     const file=event.target.files[0];
     event.target.value='';
     if(!file)return;
+    try{await load(file,file.name);}catch(error){notify('导入失败：'+error.message);}
+  };
+  async function load(file,name){
     const token=++revision;
-    notify('正在读取 '+file.name);
+    notify('正在读取 '+name);
+    const buffer=await file.arrayBuffer();
+    const digest=await crypto.subtle.digest('SHA-256',buffer);
+    const id=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const group=await decode(buffer);
+    try{await storeAsset(id,file);}catch{dispose(group);throw Error('浏览器空间不足，无法保存场景');}
+    if(token!==revision){dispose(group);throw Error('已切换场景');}
+    const previous=$('retain-placement').checked?project().backdrop:null;
+    const asset={x:0,y:0,z:0,scale:1,angle:0,...previous,hash:id,name};
+    project().backdrop=asset;
+    display(group,asset);save();notify('已载入 '+name+'，可在场景面板调节位置和比例');
+  }
+  $('download-scene').onclick=async()=>{
+    const asset=project().backdrop;
+    if(!asset)return;
     try{
-      const buffer=await file.arrayBuffer();
-      const digest=await crypto.subtle.digest('SHA-256',buffer);
-      const id=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
-      const group=await decode(buffer);
-      try{await storeAsset(id,file);}catch{dispose(group);throw Error('浏览器空间不足，无法保存场景');}
-      if(token!==revision){dispose(group);return;}
-      const asset={hash:id,name:file.name,x:0,y:0,z:0,scale:1,angle:0};
-      project().backdrop=asset;
-      display(group,asset);save();notify('已载入 '+file.name+'，可在场景面板调节位置和比例');
-    }catch(error){if(token===revision)notify('导入失败：'+error.message);}
+      const file=asset.hash===stationHash?await station():await storeAsset(asset.hash);
+      if(!file)throw Error('本机缺少原始布景，请先导入 GLB');
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(file);
+      a.download=asset.name.replace(/\.glb$/i,'')+'.glb';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      notify('已下载原始布景，人物、机位与摆放参数请另存工程');
+    }catch(error){notify(error.message);}
   };
   $('remove-scene').onclick=()=>{
     revision++;delete project().backdrop;display(null);save();
@@ -115,7 +131,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
       asset[key]=value;place(asset);save();
     };
   }
-  return async function sync(){
+  async function sync(){
     const token=++revision,asset=project().backdrop;
     if(!asset){display(null);return;}
     if(current&&asset.hash===hash){
@@ -132,4 +148,5 @@ export function setupBackdrop({scene,grid,project,save,notify}){
       display(group,asset);
     }catch(error){if(token===revision)notify(error.message);}
   };
+  return {sync,load};
 }

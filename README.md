@@ -2,6 +2,12 @@
 
 浏览器中的 3D 场景与动作参考编辑器。可以摆放人物和道具、拖动关节、绘制路线、编排动作和机位、导出截图与参考视频。
 
+## Blender 4.5 联动
+
+[安装和使用](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/#blender) · [插件 ZIP](blender/xinghe-stage.zip)
+
+网页端见 `director-studio/scene/blender.js`，插件源码在 `blender/xinghe_stage/__init__.py`。更新插件后从仓库根目录运行 `cd blender && zip -X xinghe-stage.zip xinghe_stage/__init__.py`。ZIP 内保留插件目录。联动通过用户指定的本机文件夹交换参数与 GLB。搭建单仅接受 station、office、palace，宽 12–60 米、深 14–80 米、2–10 排。使用固定请求文件，每个文件夹同时供一个网页和一个 Blender 工程使用。
+
 ## 2.0 入口
 
 - 新工程默认打开 Blender 车站大厅。左侧「场景」可替换或移除 GLB。场景作为静态布景，路线仍按水平地面计算，导入建筑未参与避障。
