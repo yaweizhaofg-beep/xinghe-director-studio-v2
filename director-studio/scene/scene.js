@@ -174,6 +174,15 @@ const crossedArms={"male": [3, -63, -4, -105, -30, 61, 26, -98],
   "broad": [-35, -63, -25, -76, -46, 60, 27, -84],
   "chibi": [-37, -61, -25, -75, -57, 61, 26, -84]};
 function anglesFor(pose) {
+ if(pose==='lowHug'||pose==='hug'){
+   const angles=anglesFor(pose==='lowHug'?'squat':'stand');
+   if(pose==='lowHug')angles.body=[28,0,0];
+   for(const [side,sign] of [['left',1],['right',-1]]){
+     angles[side+'Arm']=[pose==='lowHug'?-74:-82,-55*sign,18*sign];
+     angles[side+'Elbow']=[-65,0,0];
+   }
+   return angles;
+ }
  const a={};const put=(k,x=0,y=0,z=0)=>a[k]=[x,y,z];
  if(pose==='tpose'){put('leftArm',0,0,80);put('rightArm',0,0,-80);}
  if(['sit','squat','kneel','knees'].includes(pose)){
@@ -302,6 +311,20 @@ export function renderPose(actor,t,distance) {
      a[side+'Leg'][2]+=4*sign;a[side+'Knee'][0]-=4;
    }
  }
+ const transition=actor.transition;
+ if(transition){
+   const previous=anglesFor(transition.previous);
+   const embrace=['lowHug','hug'].includes(actor.pose)&&transition.previous!==actor.pose;
+   for(const key of new Set([...Object.keys(previous),...Object.keys(a)])){
+     const start=previous[key]||[0,0,0],end=a[key]||[0,0,0];
+     const mix=embrace&&key.endsWith('Elbow')?T.MathUtils.smoothstep(transition.mix,.7,1):transition.mix;
+     a[key]=start.map((v,i)=>T.MathUtils.lerp(v,end[i],mix));
+     if(embrace&&key.endsWith('Arm')){
+       const sign=key==='leftArm'?1:-1;
+       a[key][2]+=sign*48*Math.sin(Math.PI*transition.mix);
+     }
+   }
+ }
  const floorY=v.root.position.y;
  if(distance)gaitAngles(a,v,t,distance/Math.max(.1,scale[1]),actor.pose==='run');
  v.root.updateMatrixWorld(true);
@@ -369,18 +392,23 @@ export function renderPose(actor,t,distance) {
    const pivot=new T.Vector3(0,v.height*scale[1]*.5,0);
    v.root.position.add(pivot.clone().sub(pivot.applyQuaternion(v.root.quaternion)));
  }
- if((distance || rotation[0] || rotation[2]) && v.soles.length){
+ if(transition){
+   const drop={sit:.42,squat:.62,lowHug:.62,kneel:.55,knees:.55};
+   const depth=T.MathUtils.lerp(drop[transition.previous]||0,drop[actor.pose]||0,transition.mix);
+   v.root.position.y-=depth*scale[1]*v.height/1.75;
+   v.root.rotation.x-=Math.PI/2*T.MathUtils.lerp(+(transition.previous==='lie'),+(actor.pose==='lie'),transition.mix);
+ }else if((distance || rotation[0] || rotation[2]) && v.soles.length){
    v.root.updateMatrixWorld(true);
    for(const refresh of v.refreshSkin)refresh();
    const point=new T.Vector3();let low=Infinity;
    for(const {mesh,i} of v.soles)low=Math.min(low,mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).y);
    v.root.position.y+=distance?floorY-low:Math.max(0,floorY-low);
  }
- if(['sit','squat','kneel','knees'].includes(actor.pose))v.root.position.y-=({sit:.42,squat:.62,kneel:.55,knees:.55})[actor.pose]*(scale[1]||1)*v.height/1.75;
- if(actor.pose==='lie'){v.root.rotation.x=-Math.PI/2;v.root.position.y+=.2;}
+ if(!transition&&['sit','squat','kneel','knees'].includes(actor.pose))v.root.position.y-=({sit:.42,squat:.62,kneel:.55,knees:.55})[actor.pose]*(scale[1]||1)*v.height/1.75;
+ if(!transition&&actor.pose==='lie'){v.root.rotation.x=-Math.PI/2;v.root.position.y+=.2;}
  // Keep crouching and kneeling presets above their placement plane; explicit negative
  // positions remain collision errors. This corrects the preset, not a dragged foot.
- if(['sit','squat','kneel','knees'].includes(actor.pose)){
+ if(transition||['sit','squat','kneel','knees'].includes(actor.pose)){
   v.root.updateMatrixWorld(true);const factor=v.height/1.75*Math.max(...scale),bulk=({muscular:1.16,broad:1.18,slim:.88})[actor.bodyType]||1;
   let low=Infinity;for(const side of ['L','R'])for(const [bone,r] of [[side+'_Thigh',.078],[side+'_Calf',.078],[side+'_Foot',.04],[side+'_ToeBase',.04]])low=Math.min(low,v.model.getObjectByName(bone).getWorldPosition(new T.Vector3()).y-r*factor*bulk);
   const plane=actor.pos?.[1]||0;if(low<plane)v.root.position.y+=plane-low;

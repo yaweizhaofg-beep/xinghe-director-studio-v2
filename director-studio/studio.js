@@ -1,11 +1,11 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
-import {setupDialogue} from './dialogue.js?v=link1';
-import {parseCommand, planApproach} from './commands.js';
+import {setupDialogue} from './dialogue.js?v=sequence1';
+import {parseCommand, planApproach, compileSteps} from './commands.js?v=sequence1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=palm2';
-import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=socket6';
+import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=sequence1';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
@@ -148,7 +148,18 @@ function updateScene() {
       if (item.pose==='sit') root.position.y+=.46-.49*ages[item.age][1];
     }
     const action=liveClip(item,time);
-    if(action?.kind==='pose'){
+    const previous=item.clips?.reduce((last,c)=>c.start+c.length<=time&&(!last||c.start>last.start)?c:last,null);
+    const directed=action||previous;
+    if(directed?.transition&&directed.kind==='pose'){
+      const mix=T.MathUtils.smoothstep(phase(directed,time),0,.8);
+      const {yaw,previous:from}=directed.transition;
+      if(Number.isFinite(yaw)){
+        const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
+        root.rotation.y+=turn*(from==='stand'?mix:1);
+      }
+      renderPose({...item,pose:directed.pose.pose,transition:{previous:from,mix},
+        joints:{},jointAxes:{},boneOverrides:{}},0,0);
+    }else if(action?.kind==='pose'){
       const strength=Math.sin(Math.PI*phase(action,time))**2;
       renderPose({...item,...action.pose},progress,value.distance);
       const rig=item.visual;
@@ -803,11 +814,23 @@ function frame(now) {
     for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=!item.hidden;
     viewport.render(scene,sceneCamera);
   }
+  const occupied=[];
   for(const item of data.items.filter(i=>i.tag)){
     const anchor=item.type==='actor'?labelAnchor(item):item.visual.root.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.24,0));
     const p=anchor.project(sceneCamera);
     item.tag.hidden=cameraMode||item.hidden||Math.abs(p.z)>1||(item.type==='actor'&&!item.visual.loaded);
-    item.tag.style.left=(p.x+1)*50+'%';item.tag.style.top=(1-p.y)*50+'%';item.tag.textContent=[item.name,item.note].filter(Boolean).join(' · ');
+    if(item.tag.hidden)continue;
+    const caption=[item.name,item.note].filter(Boolean).join(' · ');
+    if(item.tag.textContent!==caption)item.tag.textContent=caption;
+    const x=(p.x+1)*stage.clientWidth/2;
+    let y=(1-p.y)*stage.clientHeight/2;
+    const width=item.tag.offsetWidth;
+    for(const other of occupied){
+      if(Math.abs(other.x-x)<(width+other.width)/2+3&&Math.abs(other.y-y)<24)y=other.y-24;
+    }
+    occupied.push({x,y,width});
+    occupied.sort((a,b)=>b.y-a.y);
+    item.tag.style.left=x+'px';item.tag.style.top=y+'px';
   }
   if(recorder)renderExport();
   if(stopped){seek(time);if(recorder?.state==='recording')recorder.stop();}
@@ -968,7 +991,10 @@ function restore(raw){
   ids.add(item.id);
   for(const clip of [...(item.clips||[]),...(item.routeClips||[])]){
     if(!['route','pose','camera'].includes(clip.kind)||typeof clip.id!=='string'||![clip.start,clip.length,clip.from,clip.to].every(Number.isFinite)||clip.start<0||clip.length<=0||clip.from<0||clip.to>1||clip.to<clip.from)throw Error('片段数据不正确');
-    if(clip.kind==='pose'&&!(clip.pose?.pose in poseNames))throw Error('动作姿势无效');
+    if(clip.kind==='pose'){
+      const valid=name=>Object.hasOwn(poseNames,name)||['hug','lowHug'].includes(name);
+      if(!valid(clip.pose?.pose)||clip.transition&&(!valid(clip.transition.previous)||!Number.isFinite(clip.transition.yaw)))throw Error('动作姿势无效');
+    }
   }
   if(item.rotation&&!finiteArray(item.rotation,3)||item.scale&&(!finiteArray(item.scale,3)||item.scale.some(n=>n<=0)))throw Error('变换数据不正确');
   if(item.type==='actor'&&(!(item.bodyType in bodyTypes)||!(item.pose in poseNames)))throw Error('人物格式不正确');
@@ -1245,27 +1271,40 @@ function runCommand(text){
   if(!allModelsReady())throw Error('请等待人物加载完成');
   const actors=data.items.filter(item=>item.type==='actor'&&!item.hidden);
   const request=parseCommand(text,actors,actors.includes(active())?active():null,poseNames);
-  const {actor,target,pose,seconds}=request;
+  const {actor,target,steps}=request;
   if(actor.locked)throw Error('请先在图层解锁'+actor.name);
-  if(target){
-    if(target.path.length||target.attached)throw Error('当前指令支持前往静止、独立站位的角色');
-    const route=planApproach(request);
-    seek(0);
-    Object.assign(actor,route,{begin:0,pose:request.run?'run':'stand',attached:null});
-    delete actor.routeClips;
-    select(actor.id);
-    tracks();save();
-    if(get(actor.id)!==actor)return;
-    setStatus(actor.name+' → '+target.name+' · '+route.seconds+' 秒，可撤销');
-    play();
-  }else{
+  if(!target&&steps.length===1&&steps[0].pose!=='hold'){
+    const {pose,seconds}=steps[0];
     select(actor.id);
     applyPose(pose);
-    if(seconds && get(actor.id)===actor){
+    if(seconds&&get(actor.id)===actor){
       addTimedClip('pose',seconds);
       play();
     }
+    return;
   }
+  if(target?.attached)throw Error(target.name+' 正在使用道具，请先让该角色离开道具');
+  const route=target?planApproach(request):null;
+  const start=route?route.begin+route.seconds:Math.max(time,...clipsFor(actor).map(c=>c.start+c.length));
+  const clips=compileSteps(request,start,route?.yaw??actor.visual.root.rotation.y);
+  const existing=actor.clips||[];
+  if((clips.length&&existing.some(c=>c.start+c.length>start))||(route&&existing.some(c=>c.transition)))throw Error('已有动作与新片段重叠，请先在时间轴移开已有动作');
+  seek(route?0:start);
+  if(route){
+    actor.path=route.path;
+    actor.begin=route.begin;
+    actor.seconds=route.seconds;
+    actor.pose=request.move?.run?'run':'stand';
+    actor.attached=null;
+    delete actor.routeClips;
+  }
+  actor.clips=[...existing,...clips];
+  selectedClip=null;
+  select(actor.id);tracks();save();
+  if(get(actor.id)!==actor)throw Error('起点发生碰撞，请调整站位');
+  const summary=[target&&'走近'+target.name,...steps.map(step=>step.label)].filter(Boolean).join(' → ');
+  setStatus(actor.name+' · '+summary+'，可撤销');
+  play();
 }
 
 const {sync:syncBackdrop,load:loadBackdrop}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
