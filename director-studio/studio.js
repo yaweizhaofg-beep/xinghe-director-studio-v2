@@ -1,10 +1,10 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
 import {setupDialogue} from './dialogue.js?v=sequence1';
-import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=edit1';
+import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=turn1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
-import { sceneCollision } from './scene/collision.js?v=palm2';
+import { sceneCollision } from './scene/collision.js?v=turn1';
 import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=sequence1';
 
 const $ = id => document.getElementById(id);
@@ -120,15 +120,8 @@ function cameraValue(item, t) {
   const a=keys[right-1], b=keys[right], weight=T.MathUtils.smoothstep(t,a.time,b.time);
   return {pos:a.pos.map((value,i)=>T.MathUtils.lerp(value,b.pos[i],weight)),focal:T.MathUtils.lerp(a.focal,b.focal,weight)};
 }
-function updateScene() {
-  for (const item of data.items.filter(item=>item.type==='prop')) {
-    item.visual.root.position.fromArray(item.pos);
-    item.visual.root.rotation.set(...(item.rotation||[0,0,0]).map(T.MathUtils.degToRad));
-    item.visual.root.scale.fromArray(item.scale||[1,1,1]);
-    const door=item.visual.root.userData.door;
-    if (door) door.rotation.y=item.open ? Math.PI*.58 : 0;
-  }
-  for (const item of data.items.filter(item=>item.type==='actor')) {
+// Sampling the same heading for the gizmo and renderer prevents snap-back on paths.
+function actorFrame(item){
     const progress=routePhase(item,time);
     const walking=item.path.length>1 && ['stand','walk','run'].includes(item.pose) && !item.attached;
     const value=walking ? samplePath(item.path, progress) : {point:item.pos,yaw:item.yaw||0,distance:0};
@@ -138,8 +131,47 @@ function updateScene() {
       const after=samplePath(item.path,progress+radius).point;
       value.yaw=Math.atan2(after[0]-before[0],after[2]-before[2]);
     }
+    const action=liveClip(item,time);
+    const previous=item.clips?.reduce((last,c)=>c.start+c.length<=time&&(!last||c.start>last.start)?c:last,null);
+    const directed=action||previous;
+    const driven=walking||!!directed?.transition;
+    if(directed?.transition){
+      const {yaw,previous:from}=directed.transition;
+      const mix=T.MathUtils.smoothstep(phase(directed,time),0,.8);
+      const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
+      value.yaw+=turn*(from==='stand'?mix:1);
+    }
+    const baseYaw=value.yaw;
+    if(driven)value.yaw+=item.headingOffset||0;
+    return {value,progress,action,directed,driven,baseYaw};
+}
+function anglesOf(item){
+  const angles=[...(item.rotation||[0,T.MathUtils.radToDeg(item.yaw||0),0])];
+  if(item.type==='actor')angles[1]=T.MathUtils.radToDeg(actorFrame(item).value.yaw);
+  return angles;
+}
+function setAngles(item,angles){
+  const yaw=T.MathUtils.degToRad(angles[1]);
+  if(item.type==='actor'){
+    const {baseYaw,driven}=actorFrame(item);
+    if(driven)item.headingOffset=yaw-baseYaw;
+    else {item.yaw=yaw;delete item.headingOffset;}
+  }else item.yaw=yaw;
+  item.rotation=angles;
+  if(item.type==='camera')item.manualRotation=true;
+}
+function updateScene() {
+  for (const item of data.items.filter(item=>item.type==='prop')) {
+    item.visual.root.position.fromArray(item.pos);
+    item.visual.root.rotation.set(...(item.rotation||[0,0,0]).map(T.MathUtils.degToRad));
+    item.visual.root.scale.fromArray(item.scale||[1,1,1]);
+    const door=item.visual.root.userData.door;
+    if (door) door.rotation.y=item.open ? Math.PI*.58 : 0;
+  }
+  for (const item of data.items.filter(item=>item.type==='actor')) {
+    const {value,progress,action,directed}=actorFrame(item);
     const {root}=item.visual;
-    root.position.fromArray(value.point); root.rotation.y=value.yaw;
+    root.position.fromArray(value.point); root.rotation.set(0,value.yaw,0,'YXZ');
     const prop=get(item.attached);
     if (prop) {
       const group=prop.visual.root;
@@ -147,16 +179,9 @@ function updateScene() {
       root.position.copy(group.localToWorld(local)); root.rotation.y=group.rotation.y;
       if (item.pose==='sit') root.position.y+=.46-.49*ages[item.age][1];
     }
-    const action=liveClip(item,time);
-    const previous=item.clips?.reduce((last,c)=>c.start+c.length<=time&&(!last||c.start>last.start)?c:last,null);
-    const directed=action||previous;
     if(directed?.transition&&directed.kind==='pose'){
       const mix=T.MathUtils.smoothstep(phase(directed,time),0,.8);
-      const {yaw,previous:from}=directed.transition;
-      if(Number.isFinite(yaw)){
-        const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
-        root.rotation.y+=turn*(from==='stand'?mix:1);
-      }
+      const from=directed.transition.previous;
       renderPose({...item,pose:directed.pose.pose,transition:{previous:from,mix},
         joints:{},jointAxes:{},boneOverrides:{}},0,0);
     }else if(action?.kind==='pose'){
@@ -206,7 +231,9 @@ function recoverSafeScene(){
  data={...safeScene,items:safeScene.items.map(saved=>{const old=existing.get(saved.id);if(old){const {visual,tag}=old;return {...structuredClone(saved),visual,tag};}const item=structuredClone(saved);mount(item);return item;})};
  if(!get(currentId))currentId=data.items[0].id;
  time=safeTime;playing=false;iconButton($('play'),'play','播放');updateScene();
- handle.position.copy(active().visual.root.position);handle.rotation.set(...(active().rotation||[0,(active().yaw||0)*180/Math.PI,0]).map(T.MathUtils.degToRad));handle.scale.fromArray(active().scale||[1,1,1]);
+ handle.position.copy(active().visual.root.position);
+ if(active().type==='actor'&&gizmoMode==='rotate')handle.position.y+=(active().visual.height||1.75)*(active().scale?.[1]||1)*.5;
+ handle.rotation.set(...anglesOf(active()).map(T.MathUtils.degToRad));handle.scale.fromArray(active().scale||[1,1,1]);
  if(!transform.dragging&&!jointDrag)lists();
  localStorage.setItem(key,serialize());
 }
@@ -271,9 +298,10 @@ function select(id) {
   const actorTurn=item.type==='actor'&&gizmoMode==='rotate';
   transform.showX=transform.showY=transform.showZ=true;
   if(actorTurn)handle.position.y+=(item.visual.height||1.75)*(item.scale?.[1]||1)*.5;
-  handle.rotation.set(...(item.rotation||[0,(item.yaw||0)*180/Math.PI,0]).map(T.MathUtils.degToRad));
+  const angles=anglesOf(item);
+  handle.rotation.set(...angles.map(T.MathUtils.degToRad),item.type==='actor'?'YXZ':'XYZ');
   handle.scale.fromArray(item.scale||[1,1,1]);
-  for(const [i,axis] of ['x','y','z'].entries()){$('r'+axis).value=((item.rotation||[0,(item.yaw||0)*180/Math.PI,0])[i]).toFixed(1);$('s'+axis).value=(item.scale||[1,1,1])[i].toFixed(2);}
+  for(const [i,axis] of ['x','y','z'].entries()){$('r'+axis).value=angles[i].toFixed(1);$('s'+axis).value=(item.scale||[1,1,1])[i].toFixed(2);}
   $('uniform-scale').value=item.scale?.[0]||1;$('actor-color').value=item.color||'#4f8ef7';
   document.querySelector('[data-tab=pose]').disabled=item.type!=='actor';
   if(item.type!=='actor'&&inspectorTab==='pose')setInspector('properties');
@@ -608,7 +636,7 @@ function endRoute(commit) {
   routeDraft=dragPin=null;
   if(commit&&points.length>=2){
     const item=get(id);
-    if(fresh)delete item.routeClips;
+    if(fresh){delete item.routeClips;delete item.headingOffset;}
     if(color!==routeColor(item))for(const clip of item.routeClips||[])clip.color=color;
     item.routeColor=color;
     if(fresh||JSON.stringify(points)!==JSON.stringify(item.path)){
@@ -714,7 +742,7 @@ function move(item,next) {
   }
 }
 transform.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value; if(e.value){playing=false;iconButton($('play'),'play','播放');}else{ select(currentId); tracks();save(); }});
-transform.addEventListener('objectChange',()=>{if(transform.dragging){const item=active();if(gizmoMode==='translate')move(item,handle.position.toArray());else if(gizmoMode==='rotate'){item.rotation=[handle.rotation.x,handle.rotation.y,handle.rotation.z].map(T.MathUtils.radToDeg);item.yaw=handle.rotation.y;if(item.type==='camera')item.manualRotation=true;}else if(item.type==='actor'){
+transform.addEventListener('objectChange',()=>{if(transform.dragging){const item=active();if(gizmoMode==='translate')move(item,handle.position.toArray());else if(gizmoMode==='rotate'){setAngles(item,[handle.rotation.x,handle.rotation.y,handle.rotation.z].map(T.MathUtils.radToDeg));}else if(item.type==='actor'){
  const axis=({X:'x',Y:'y',Z:'z'})[transform.axis]||'x';
  item.scale=Array(3).fill(T.MathUtils.clamp(handle.scale[axis],.1,3));
  }else item.scale=handle.scale.toArray().map(x=>Math.max(.1,x));drawPath();}});
@@ -1093,6 +1121,7 @@ function restore(raw){
  const ids=new Set();
  for(const item of next.items){
   if(typeof item.id!=='string'||ids.has(item.id)||typeof item.name!=='string'||!['actor','prop','camera'].includes(item.type)||!finiteArray(item.pos,3)||!Array.isArray(item.path)||!item.path.every(p=>finiteArray(p,3))||!Number.isFinite(item.begin)||!Number.isFinite(item.seconds)||item.seconds<=0)throw Error('工程对象格式不正确');
+  if(item.headingOffset!=null&&!Number.isFinite(item.headingOffset))throw Error('朝向格式错误');
   if(item.drawnPath&&(!Array.isArray(item.drawnPath)||!item.drawnPath.every(p=>finiteArray(p,3))))throw Error('原始路线格式错误');
   ids.add(item.id);
   for(const clip of [...(item.clips||[]),...(item.routeClips||[])]){
@@ -1184,7 +1213,7 @@ function initializeEditor(){
  $('reset-view').onclick=()=>{switchView(false);sceneCamera.position.set(4,3.3,8.5);orbit.target.set(0,.95,0);orbit.update();};
  $('undo').onclick=()=>historyStep(-1);$('redo').onclick=()=>historyStep(1);
  for(const [i,axis] of ['x','y','z'].entries()){
-  $('r'+axis).onchange=e=>{const item=active();if(item.locked||!Number.isFinite(e.target.valueAsNumber))return;item.rotation||=[0,(item.yaw||0)*180/Math.PI,0];item.rotation[i]=e.target.valueAsNumber;item.yaw=item.rotation[1]*Math.PI/180;if(item.type==='camera')item.manualRotation=true;select(currentId);save();};
+  $('r'+axis).onchange=e=>{const item=active();if(item.locked||!Number.isFinite(e.target.valueAsNumber))return;const angles=anglesOf(item);angles[i]=e.target.valueAsNumber;setAngles(item,angles);select(currentId);save();};
   $('s'+axis).onchange=e=>{const item=active();if(item.locked||!Number.isFinite(e.target.valueAsNumber))return;item.scale||=[1,1,1];item.scale[i]=Math.max(.1,e.target.valueAsNumber);if(item.type==='actor')item.scale.fill(item.scale[i]);select(currentId);save();};
  }
  $('uniform-scale').oninput=e=>{if(active().locked)return;active().scale=Array(3).fill(e.target.valueAsNumber);};$('uniform-scale').onchange=()=>{select(currentId);save();};
@@ -1400,6 +1429,7 @@ function runCommand(text){
   if(route){
     if(request.move?.along)actor.drawnPath??=actor.path;
     else delete actor.drawnPath;
+    delete actor.headingOffset;
     actor.path=route.path;
     actor.begin=route.begin;
     actor.seconds=route.seconds;

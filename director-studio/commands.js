@@ -93,6 +93,7 @@ export function planApproach({actor,target,move={},steps}){
   const clips=moving?[...routeClips(target)].sort((a,b)=>a.start-b.start):[];
   const end=clips.reduce((n,c)=>Math.max(n,c.start+c.length),0);
   const goal=clips.length?samplePath(target.path,clips.at(-1).to):{point:target.pos,yaw:target.yaw||0};
+  if(clips.length)goal.yaw+=target.headingOffset||0;
   const [x,,z]=goal.point;
   const hugging=steps.some(s=>s.pose==='hug');
   const gap=(hugging ? .57 : 1.05)*Math.max(actor.scale?.[0]||1,target.scale?.[0]||1);

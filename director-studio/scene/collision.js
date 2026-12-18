@@ -17,10 +17,11 @@ export function actorCapsules(item){
  const v=item.visual;if(!v?.loaded||item.hidden)return [];
  v.root.updateMatrixWorld(true);const p=name=>v.model.getObjectByName(name).getWorldPosition(V());
  const factor=v.height/1.75*Math.max(...(item.scale||[1,1,1]));const bulk=({muscular:1.16,broad:1.18,slim:.88})[item.bodyType]||1;
+ const frame={origin:v.root.getWorldPosition(V()),rotation:v.root.getWorldQuaternion(new T.Quaternion())};
  const defs=[['torso','Waist','Spine02',.145],['pelvis','L_Thigh','R_Thigh',.105],['head','Head','Head',.115*(item.bodyType==='chibi'?1.8:item.bodyType==='child'?1.3:1)]];
  for(const side of ['L','R'])defs.push([side+'upperarm',side+'_Upperarm',side+'_Forearm',.058],[side+'forearm',side+'_Forearm',side+'_Hand',.048],[side+'hand',side+'_Hand',side+'_Hand',.06],[side+'thigh',side+'_Thigh',side+'_Calf',.078],[side+'calf',side+'_Calf',side+'_Foot',.058],[side+'foot',side+'_Foot',side+'_ToeBase',.04]);
  return defs.map(([name,start,end,r])=>{const a=p(start),b=p(end);if(name.endsWith('hand')&&v.palms){const side=name[0],hand=v.model.getObjectByName(side+'_Hand');b.copy(v.palms[side]).applyMatrix4(hand.matrixWorld);r=.038*(item.partScale?.[side==='L'?'leftWrist':'rightWrist']||1);}
- if(name==='torso')a.lerp(b,.25);if(name.endsWith('calf'))b.lerp(a,.12);return {name,start,end,a,b,r:r*factor*bulk*(name==='torso'&&item.bodyType==='teen'?.78:1),actor:item.id,label:item.name};});
+ if(name==='torso')a.lerp(b,.25);if(name.endsWith('calf'))b.lerp(a,.12);return {frame,name,start,end,a,b,r:r*factor*bulk*(name==='torso'&&item.bodyType==='teen'?.78:1),actor:item.id,label:item.name};});
 }
 function selfPair(a,b){
  if(a.start===b.start||a.start===b.end||a.end===b.start||a.end===b.end)return false;
@@ -45,13 +46,34 @@ function checkFrame(groups,boxes,ground=true){
  for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++)for(const a of groups[i])for(const b of groups[j])if(segmentDistance(a.a,a.b,b.a,b.b)<a.r+b.r-tolerance)return {kind:'actor',message:a.label+'与'+b.label+'发生碰撞',part:a.name+':'+b.name};
  return null;
 }
+// Interpolate articulation locally. World-space chords shrink a rotating body.
+function sweepGroup(group,old,t){
+ const current=group[0].frame,prior=old.get(group[0].actor+':'+group[0].name)?.frame;
+ if(!prior)return group;
+ const origin=prior.origin.clone().lerp(current.origin,t);
+ const rotation=prior.rotation.clone().slerp(current.rotation,t);
+ const from=prior.rotation.clone().invert(),to=current.rotation.clone().invert();
+ function sample(a,b){
+   const local=a.clone().sub(prior.origin).applyQuaternion(from);
+   const next=b.clone().sub(current.origin).applyQuaternion(to);
+   return local.lerp(next,t).applyQuaternion(rotation).add(origin);
+ }
+ return group.map(c=>{
+   const p=old.get(c.actor+':'+c.name);
+   return p?{...c,a:sample(p.a,c.a),b:sample(p.b,c.b),r:T.MathUtils.lerp(p.r,c.r,t)}:c;
+ });
+}
 export function sceneCollision(items,previous=null){
  const groups=items.filter(i=>i.type==='actor'&&!i.hidden).map(actorCapsules).filter(g=>g.length),boxes=propBoxes(items);
  const final=checkFrame(groups,boxes);if(final)return {hit:final,groups};
  if(previous){let travel=0;const old=new Map(previous.flat().map(c=>[c.actor+':'+c.name,c]));for(const c of groups.flat()){const p=old.get(c.actor+':'+c.name);if(p)travel=Math.max(travel,c.a.distanceTo(p.a),c.b.distanceTo(p.b));}
   if(travel>10)return {hit:{kind:'sweep',message:'单次移动距离过大，请分段移动'},groups};
   const steps=Math.ceil(travel/.025);
-  for(let step=1;step<steps;step++){const t=step/steps,sample=groups.map(g=>g.map(c=>{const p=old.get(c.actor+':'+c.name);return p?{...c,a:p.a.clone().lerp(c.a,t),b:p.b.clone().lerp(c.b,t),r:T.MathUtils.lerp(p.r,c.r,t)}:c;}));const hit=checkFrame(sample,boxes);if(hit)return {hit,groups};}
+  for(let step=1;step<steps;step++){
+    const sample=groups.map(g=>sweepGroup(g,old,step/steps));
+    const hit=checkFrame(sample,boxes);
+    if(hit)return {hit,groups};
+  }
  }
  return {hit:null,groups};
 }
