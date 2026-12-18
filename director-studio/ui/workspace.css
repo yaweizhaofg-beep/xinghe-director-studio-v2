@@ -81,3 +81,9 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #blender-tools #send-job{background:#ffa65e;color:#24170e}
 #backdrop-panel #retain-placement{width:auto}
 #backdrop-panel label:has(#retain-placement){justify-content:start}
+#stage #film-names{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}
+#name-option{display:flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer;color:#c5c6cc;font-size:12px}
+#name-option input{accent-color:#ffa65e;width:15px;height:15px;margin:0}
+#identity input,#reference{width:100%;margin-top:4px}
+#copy-cast{font-size:12px;color:#ffbd83;padding-left:0}
+#cast-tools{margin-bottom:8px}

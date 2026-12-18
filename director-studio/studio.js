@@ -230,6 +230,10 @@ function select(id) {
   if (item.type==='camera') { data.camera=item.id; $('camera-list').value=item.id; }
   for (const button of $('objects').children) button.ariaPressed=String(button.dataset.id===id);
   $('selected-title').textContent={actor:'角色',camera:'机位',prop:'道具'}[item.type];
+  $('name-label').textContent=item.type==='actor'?'角色名':'名称';
+  $('name').disabled=$('reference').disabled=!!item.locked;
+  $('cast-tools').hidden=item.type!=='actor';
+  $('reference').value=item.reference||'';
   $('name').value=item.name; $('note').value=item.note||''; $('note').parentElement.hidden=item.type==='prop';
   const shownPosition=item.type==='camera'?cameraValue(item,time).pos:item.type==='actor'&&item.path.length>1&&['stand','walk','run'].includes(item.pose)?samplePath(item.path,routePhase(item,time)).point:item.pos;
   shownPosition.forEach((value,i)=>$( ['x','y','z'][i]).value=value.toFixed(2));
@@ -561,7 +565,36 @@ transform.addEventListener('objectChange',()=>{if(transform.dragging){const item
  const axis=({X:'x',Y:'y',Z:'z'})[transform.axis]||'x';
  item.scale=Array(3).fill(T.MathUtils.clamp(handle.scale[axis],.1,3));
  }else item.scale=handle.scale.toArray().map(x=>Math.max(.1,x));drawPath();}});
-$('name').onchange=event=>{ active().name=event.target.value.trim()||'未命名';lists();save(); };
+$('name').onchange=event=>{
+  const item=active(),name=event.target.value.trim();
+  if(!name||item.locked||data.items.some(other=>other!==item&&other.type===item.type&&other.name.toUpperCase()===name.toUpperCase())){
+    event.target.value=item.name;
+    return setStatus('请使用非空、未重复的名称');
+  }
+  item.name=name;
+  lists();save();
+};
+for(const id of ['name','reference']){
+  $(id).onkeydown=event=>{
+    if(event.key==='Enter')event.target.blur();
+  };
+}
+$('reference').onchange=event=>{
+  const actor=active();
+  if(actor.type!=='actor'||actor.locked)return;
+  actor.reference=event.target.value.trim();save();
+};
+$('copy-cast').onclick=async()=>{
+  const rows=data.items.filter(item=>item.type==='actor'&&!item.hidden)
+    .map(item=>'「'+item.name+'」对应'+(item.reference||'同名角色「'+item.name+'」'));
+  const text='请按参考视频中人物头顶的名字匹配角色：'+rows.join('，')+'。保持各自外观和走位，成片去除姓名和辅助文字。';
+  try{await navigator.clipboard.writeText(text);setStatus('已复制角色对应说明，可与参考视频一起使用');}
+  catch{window.prompt('请复制以下角色对应说明',text);}
+};
+$('export-names').onchange=event=>{
+  data.exportNames=event.target.checked;save();
+  setStatus(data.exportNames?'机位视角、截图和录像将显示角色名':'已切回干净画面');
+};
 for(const [i,id] of ['x','y','z'].entries()) $(id).onchange=event=>{
   if(!Number.isFinite(event.target.valueAsNumber))return;
   if(active().locked)return;const selected=active();const p=[...(selected.type==='camera'?cameraValue(selected,time).pos:selected.type==='actor'&&selected.path.length>1&&['stand','walk','run'].includes(selected.pose)?samplePath(selected.path,routePhase(selected,time)).point:selected.pos)];p[i]=event.target.valueAsNumber;move(active(),p);select(currentId);tracks();save();
@@ -625,6 +658,9 @@ $('seek').oninput=e=>seek(e.target.valueAsNumber);
 const sizes={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960]};
 function resizeFilm() {
   const [width,height]=sizes[data.aspect];
+  $('export-names').checked=!!data.exportNames;
+  $('film-names').width=width;
+  $('film-names').height=height;
   filmCamera.aspect=width/height;filmCamera.updateProjectionMatrix();
   film.setSize(width,height,false);exportCanvas.width=width;exportCanvas.height=height;
   preview.style.aspectRatio=data.aspect.replace(':','/');
@@ -643,9 +679,40 @@ new ResizeObserver(resizeStage).observe(stage);
 function labelAnchor(actor) {
   return actor.visual.joints.head.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.29,0));
 }
+const nameLayer=$('film-names'), namePen=nameLayer.getContext('2d');
+function renderNames(){
+  const {width,height}=nameLayer;
+  namePen.clearRect(0,0,width,height);
+  const size=Math.round(Math.min(width,height)/32);
+  const boxes=[];
+  namePen.font='600 '+size+'px system-ui,sans-serif';
+  namePen.textAlign='center';
+  namePen.textBaseline='middle';
+  for(const item of data.items){
+    if(item.type!=='actor'||item.hidden||!item.visual.loaded)continue;
+    const head=item.visual.joints.head.getWorldPosition(new T.Vector3()).project(filmCamera);
+    if(Math.abs(head.x)>1||Math.abs(head.y)>1||Math.abs(head.z)>1)continue;
+    const anchor=labelAnchor(item).project(filmCamera);
+    const w=Math.min(width*.45,namePen.measureText(item.name).width+20),h=size+12;
+    const x=T.MathUtils.clamp((head.x+1)*width/2-w/2,4,width-w-4);
+    let y=T.MathUtils.clamp((1-anchor.y)*height/2-h,4,height-h-4);
+    for(const other of boxes.slice().sort((a,b)=>b.y-a.y)){
+      if(x<other.x+other.w&&x+w>other.x&&Math.abs(y-other.y)<h+3)y=other.y-h-3;
+    }
+    if(y<4)y=4;
+    boxes.push({x,y,w});
+    namePen.fillStyle='rgba(8,10,14,.86)';
+    namePen.fillRect(x,y,w,h);
+    namePen.fillStyle='#fff';
+    namePen.fillText(item.name,x+w/2,y+h/2,w-16);
+  }
+}
 function renderExport() {
   output.drawImage(film.domElement,0,0);
-
+  if(data.exportNames){
+    renderNames();
+    output.drawImage(nameLayer,0,0);
+  }
 }
 function frame(now) {
   const delta=previousFrame===0 ? 0 : Math.min(.12,(now-previousFrame)/1000);
@@ -664,9 +731,15 @@ function frame(now) {
   grid.visible=pathGuide.visible=transform.getHelper().visible=false;
   for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=false;
   film.render(scene,filmCamera);
+  nameLayer.hidden=!cameraMode||!data.exportNames;
+  if(!nameLayer.hidden&&!recorder)renderNames();
   if(cameraMode){
     const w=stage.clientWidth,h=stage.clientHeight;
     const rw=Math.min(w,h*filmCamera.aspect),rh=rw/filmCamera.aspect;
+    if(!nameLayer.hidden){
+      nameLayer.style.width=rw+'px';
+      nameLayer.style.height=rh+'px';
+    }
     viewport.setScissorTest(false);viewport.clear();
     viewport.setViewport((w-rw)/2,(h-rh)/2,rw,rh);
     viewport.setScissor((w-rw)/2,(h-rh)/2,rw,rh);viewport.setScissorTest(true);
@@ -751,6 +824,13 @@ $('record').onclick=()=>{
   if(routeDraft)endRoute(false);
   const mimeType=['video/mp4;codecs=avc1.42001f','video/webm;codecs=vp8'].find(type=>MediaRecorder.isTypeSupported(type));
   if(!mimeType){setStatus('当前浏览器不支持所需录制格式。');return;}
+  // Prime the recording canvas with the start of the shot before stream capture.
+  seek(0);updateScene();filmCamera.updateMatrixWorld();
+  const helpers=[grid,pathGuide,transform.getHelper(),...data.items.filter(i=>i.type==='camera').map(i=>i.visual.root)];
+  const visibility=helpers.map(node=>node.visible);
+  helpers.forEach(node=>node.visible=false);
+  try{film.render(scene,filmCamera);renderExport();}
+  finally{helpers.forEach((node,i)=>node.visible=visibility[i]);}
   const stream=exportCanvas.captureStream(30);
   let mediaRecorder;
   try {mediaRecorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:5000000});}
@@ -767,7 +847,7 @@ $('record').onclick=()=>{
     addMedia(blob,mimeType.startsWith('video/mp4')?'mp4':'webm',name);
     setStatus(interrupted?'碰撞导致录制中断，仅已录片段存入素材。':'视频已存到参考素材。');
   };
-  seek(0);recorder=mediaRecorder;
+  recorder=mediaRecorder;
   try{mediaRecorder.start();}
   catch{stream.getTracks().forEach(t=>t.stop());recorder=null;setStatus('录像未能启动。');return;}
   iconButton($('record'),'stop','停止录制');lockForRecording(true);setStatus('正在录制当前机位…');play();
