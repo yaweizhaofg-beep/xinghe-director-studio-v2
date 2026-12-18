@@ -1,0 +1,10 @@
+name = "xinghe-director-api"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+[vars]
+SITE_ORIGIN = "https://yaweizhaofg-beep.github.io"
+ALLOWED_MODELS = []
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "7821"
+simple = { limit = 12, period = 60 }

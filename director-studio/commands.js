@@ -2,7 +2,7 @@ import {routeClips} from './timeline/sequence.js';
 import {samplePath} from './scene/scene.js?v=sequence1';
 
 const compact = value => value.replace(/\s/g,'').toUpperCase();
-const verbs = ['跑过去找','跑去找','跑向','跑到','去找一下','去找','走向','走到','来到','靠近','找到'];
+const verbs = ['跑过去找','跑去找','跑向','跑到','去找一下','去找','走向','走到','来到','靠近','找到','找'];
 const embraces = ['拥抱一下','拥抱','抱住','抱一抱','抱抱'];
 const routePrefix = /^(?:沿着?|顺着|跟着|依照|依据|根据|按照?|沿用)(?:我)?(?:刚才|已经|之前)?(?:画好|画出|绘制|标注|画|指定|规划|现有)?的?(?:这条|该)?(?:(?:粉红|粉|红|蓝|绿|黄|橙|紫|青|白|黑)色?)?的?(?:路径|路线|轨迹|线路|线)(?:1)?[，,]?/;
 const connectors = /^(?:[，,。；;！!、]|紧接着|接下来|然后|接着|随后|之后|并且|并|再|先)+/;
@@ -35,7 +35,11 @@ export function parseCommand(text,actors,selected,poses){
     if(value<.2||value>300)throw Error('每段时长请输入 0.2 到 300 秒');
     return value;
   }
-  const actor=takeActor(selected);
+  // An explicit subject after a connector can disambiguate an omitted first subject.
+  const first=takeActor(null);
+  const repeated=rest.match(/^(?:找|去找|走向|走到|靠近).+?(?:[，,。；;、]|然后|接着|随后|再)+(.*)$/);
+  const inferred=repeated&&aliases.find(e=>repeated[1].startsWith(e.alias));
+  const actor=first||inferred?.actor||selected;
   if(!actor)throw Error('请先选中人物或在开头写明角色名');
   const labels=[...Object.entries(poses),['sit','坐下'],['squat','蹲下来'],['squat','蹲下去'],
     ['stand','站起来'],['stand','起身'],['raise','挥手'],['kick','踢腿'],['hold','停顿'],['hold','等待'],['hold','保持']]
@@ -43,7 +47,12 @@ export function parseCommand(text,actors,selected,poses){
   const steps=[];
   let target,move;
   while(rest){
-    rest=rest.replace(connectors,'');
+    const clause=rest.replace(connectors,'');
+    if(clause!==rest){
+      rest=clause.replace(/^让/,'');
+      const subject=takeActor(actor);
+      if(subject!==actor)throw Error('请将不同角色的操作分开发送');
+    }
     if(!rest)break;
     if(steps.length>30)throw Error('动作过多，请分段安排');
     let before=duration();

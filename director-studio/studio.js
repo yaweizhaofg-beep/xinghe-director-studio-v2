@@ -1,7 +1,7 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
-import {setupDialogue} from './dialogue.js?v=sequence1';
-import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=turn1';
+import {setupDialogue} from './dialogue.js?v=star1';
+import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=star1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=turn1';
@@ -1258,7 +1258,7 @@ function initializeEditor(){
  window.addEventListener('keyup',event=>{if(event.code==='KeyC')holdingC=false;},true);
  window.addEventListener('blur',()=>{holdingC=false;});
  window.addEventListener('keydown',e=>{
-  if(e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
+  if($('models-dialog').open||e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
   if(e.code==='KeyC'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)holdingC=true;
   if((e.metaKey||e.ctrlKey||holdingC)&&e.key.toLowerCase()==='z'&&!e.altKey){
     e.preventDefault();
@@ -1382,8 +1382,8 @@ function initWorkspace(){
   setupDialogue({
     execute:runCommand, notify:setStatus,
     context:()=>({
-      selected:active().name,time,poses:Object.values(poseNames),
-      items:data.items.map(i=>({name:i.name,type:i.type,position:i.visual.root.position.toArray(),path:!!i.path.length,pose:i.pose}))
+      selected:active().name,poses:Object.values(poseNames),
+      items:data.items.filter(i=>!i.hidden).map(i=>({name:i.name,type:i.type,position:i.pos,locked:i.locked,path:!!i.path.length,pose:i.pose,rotation:i.rotation}))
     })
   });
   window.addEventListener('keydown',e=>{
@@ -1404,6 +1404,27 @@ function runCommand(text){
   if(text==='机位视角')return switchView(true);
   if(text==='导演视角')return switchView(false);
   if(!allModelsReady())throw Error('请等待人物加载完成');
+  const operation=text.trim().replace(/[。！!]$/,'').match(/^(?:请)?(选中|聚焦|编辑路线|打开属性|切换|旋转)(.+?)(?:到(-?\d+(?:\.\d+)?)度)?$/);
+  if(operation){
+    const [,op,name,degrees]=operation;
+    const choices=data.items.filter(i=>!i.hidden&&i.name===name.trim()&&(op!=='切换'||i.type==='camera'));
+    if(choices.length!==1)throw Error('请使用图层中唯一、可见的对象全名');
+    const item=choices[0];
+    if(['旋转','编辑路线'].includes(op)&&item.locked)throw Error('请先解锁'+item.name);
+    if(op==='旋转'&&(!degrees||Math.abs(Number(degrees))>360||item.attached))throw Error('请使用独立对象并指定 -360 到 360 度');
+    if(op==='编辑路线'&&(item.type==='prop'||item.keys?.length))throw Error('请选择角色或没有关键帧的机位');
+    seek(time);select(item.id);
+    if(op==='聚焦')$('focus').click();
+    else if(op==='切换')switchView(true);
+    else if(op==='打开属性')openDetails();
+    else if(op==='编辑路线')beginRoute();
+    else if(op==='旋转'){
+      const angles=anglesOf(item);angles[1]=Number(degrees);
+      setAngles(item,angles);select(item.id);save();
+      if(get(item.id)!==item)throw Error('旋转时发生碰撞，已回退');
+    }else switchView(false);
+    return;
+  }
   const actors=data.items.filter(item=>item.type==='actor'&&!item.hidden);
   const request=parseCommand(text,actors,actors.includes(active())?active():null,poseNames);
   const {actor,target,steps}=request;

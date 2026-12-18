@@ -51,3 +51,11 @@ assert.deepEqual(keepIndependentClips(prior),[manual,generated[0]]);
 for(const clip of generated)delete clip.routeAction;
 assert.deepEqual(keepIndependentClips(prior),[manual]);
 assert.deepEqual(planApproach({...painted,actor:{...actors[0],drawnPath:original,path:approach.path}}),approach);
+
+for(const text of ['找小包，然后小林蹲下抱住小包','小林找小包，然后小林蹲下抱住小包','让小林去找小包，接着让小林蹲下抱住小包']){
+  const r=parse(text);
+  assert.equal(r.actor,actors[0]);
+  assert.equal(r.target,actors[1]);
+  assert.deepEqual(compileSteps(r,2,0).map(c=>c.pose.pose),['squat','lowHug']);
+}
+assert.throws(()=>parse('小林找小包，然后角色B蹲下'));

@@ -1,65 +1,158 @@
-// Accept a single, reviewable command from an OpenAI-compatible chat endpoint.
+import {directorEndpoint} from './ai-config.js?v=star1';
+
+import {catalog,chat} from './xinghe-text.js?v=star1';
 export function setupDialogue({execute,context,notify}){
   const $=id=>document.getElementById(id);
-  const log=$('messages'),history=[];
-  function message(role,text){
+  const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
+  const history=[],status=$('ai-status'),retry=$('ai-retry');
+  let mode='local',pending=false,version=0;
+  function message(role,text,remember=true){
     const line=document.createElement('p');
     line.textContent=(role==='user'?'你 · ':'导演 · ')+text;
     log.append(line);log.scrollTop=log.scrollHeight;
-    history.push({role,content:text});
-    if(history.length>12)history.shift();
+    if(remember)history.push({role,content:text});
+    if(history.length>6)history.shift();
   }
-  const panel=$('dialogue');
-  $('chat-toggle').onclick=()=>{panel.hidden=!panel.hidden;log.scrollTop=log.scrollHeight;};
+  const modal=$('models-dialog'),key=$('star-key'),route=$('text-route'),model=$('text-model');
+  const info=$('models-error'),refresh=$('refresh-all'),save=$('models-save');
+  const shared=!!directorEndpoint,store='xinghe.director.text.selection';
+  let selected=null,models=[],revision=0;
+  const option=(label,value)=>new Option(label,value);
+  let preferred='';
+  try{preferred=localStorage.getItem(store)||'';}catch{}
+  function state(enabled,hint){
+    version++;
+    history.length=0;
+    log.replaceChildren();
+    mode=enabled?'ai':'local';
+    toggle.textContent=enabled?'AI 对话':'本地指令';
+    status.textContent=hint;
+    retry.hidden=!shared||enabled;
+    $('offline').hidden=!enabled;
+    $('model-open').textContent=enabled?selected.model:'选模型';
+    $('model-open').title=enabled?selected.route+' / '+selected.model:'选择星核文本模型';
+    input.placeholder=enabled?'描述你想让人物或机位做什么':'试试「让 A 用 4 秒去找 B」';
+  }
+  async function service(payload){
+    const result=await fetch(directorEndpoint,{method:payload?'POST':'GET',credentials:'omit',redirect:'error',
+      headers:payload?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(95000),
+      body:payload?JSON.stringify(payload):undefined});
+    const data=await result.json();
+    if(!result.ok)throw Error(data.error||'导演服务连接失败');
+    return data;
+  }
+  function renderModels(){
+    model.replaceChildren(...models.filter(m=>m.route===route.value).map(m=>option(m.model,m.model)));
+    const match=models.find(m=>m.route===route.value&&m.route+'/'+m.model===preferred);
+    if(match)model.value=match.model;
+    save.disabled=!model.value;
+  }
+  function renderRoutes(){
+    const routes=new Map(models.map(m=>[m.route,m.name]));
+    route.replaceChildren(...Array.from(routes,([id,name])=>option(name+' · '+id,id)));
+    const match=models.find(m=>m.route+'/'+m.model===preferred);
+    if(match)route.value=match.route;
+    renderModels();
+  }
+  route.onchange=renderModels;
+  key.oninput=()=>{revision++;models=[];renderRoutes();refresh.disabled=false;info.textContent='';};
+  async function load(){
+    const id=++revision;
+    refresh.disabled=save.disabled=true;
+    info.textContent='正在查询星核文本线路…';
+    try{
+      const result=shared?await service():await catalog(key.value.trim());
+      if(id!==revision)return;
+      models=result.models;
+      if(!models?.length)throw Error('没有可用的文本模型，请检查授权');
+      renderRoutes();
+      info.textContent='已读取 '+models.length+' 个文本模型'+(result.failed?'，部分线路不可用':'');
+    }catch(error){
+      if(id!==revision)return;
+      models=[];renderRoutes();
+      info.textContent=error instanceof TypeError?'连接失败，请检查网络和跨域设置':error.message;
+    }finally{if(id===revision)refresh.disabled=false;}
+  }
+  refresh.onclick=load;
+  function open(){
+    modal.showModal();info.textContent='';
+    key.value=selected?.key||'';
+    models=selected?.models||[];
+    renderRoutes();
+    if(shared&&!models.length)load();
+  }
+  if(shared){
+    $('key-line').hidden=true;
+    $('models-info').textContent='统一服务端提供星核文本模型，无需个人密钥。';
+  }
+  retry.onclick=$('configure-ai').onclick=$('model-open').onclick=open;
+  $('models-close').onclick=()=>modal.close();
+  modal.onclose=()=>{revision++;key.value='';refresh.disabled=false;};
+  save.onclick=()=>{
+    if(!models.some(m=>m.route===route.value&&m.model===model.value))return;
+    selected={key:shared?'':key.value.trim(),route:route.value,model:model.value,models};
+    preferred=selected.route+'/'+selected.model;
+    try{localStorage.setItem(store,preferred);}catch{}
+    state(true,'星核文本 · '+preferred+'。发送时将提交场景摘要和最近对话，按星核积分计费。');
+    modal.close();notify('已启用 '+selected.model);
+  };
+  $('offline').onclick=()=>state(false,'当前使用本地指令。点选模型可重新启用。');
+  $('models-clear').onclick=()=>{
+    selected=null;preferred='';models=[];renderRoutes();
+    try{localStorage.removeItem(store);}catch{}
+    state(false,'已清除文本模型配置');modal.close();notify('已清除文本模型配置');
+  };
+  async function ask(payload){
+    const {key,route,model}=selected;
+    return shared?service({...payload,route,model}):chat({key,route,model},payload);
+  }
+  toggle.onclick=()=>{panel.hidden=!panel.hidden;log.scrollTop=log.scrollHeight;};
   $('chat-close').onclick=()=>panel.hidden=true;
-  $('chat-clear').onclick=()=>{history.length=0;log.replaceChildren();};
-  let pending=false;
+  $('chat-clear').onclick=()=>{version++;history.length=0;log.replaceChildren();};
   $('command').onsubmit=async event=>{
     event.preventDefault();
     $('suggestions').hidden=true;
-    const input=$('prompt'),text=input.value.trim();
+    const text=input.value.trim();
     if(!text||pending)return;
-    const previous=history.slice();
-    message('user',text);
-    input.value='';input.blur();
+    if(text.length>1000)return notify('请将指令分成每段 1000 字以内');
+    const payload={text,history:history.slice(),scene:context()};
+    const check=version,usingAI=mode!=='local';
+    message('user',text);input.value='';input.blur();
     try{
-      if(!$('use-model').checked){
-        execute(text);
-        message('assistant','已处理「'+text+'」');
-        return;
+      let command=text;
+      if(usingAI){
+        pending=true;input.placeholder='正在理解你的要求…';
+        panel.hidden=false;
+        const result=await ask(payload);
+        if(check!==version)return;
+        if(result.task)status.textContent='星核文本 · '+preferred+' · 任务 '+result.task;
+        if(typeof result?.reply==='string'&&!result.command)return message('assistant',result.reply);
+        if(typeof result?.command!=='string'||!result.command.trim()||result.command.length>1000)throw Error('未获得可执行的指令');
+        command=result.command.trim();
+        if(JSON.stringify(payload.scene)!==JSON.stringify(context()))throw Error('场景已改变，请重新发送');
+        if(command==='撤销'||!$('auto-run').checked){
+          message('assistant','建议执行「'+command+'」');
+          const run=document.createElement('button');
+          run.textContent='确认执行';
+          run.onclick=()=>{
+            run.disabled=true;
+            try{if(check!==version||JSON.stringify(payload.scene)!==JSON.stringify(context()))throw Error('场景或配置已改变，请重新发送');execute(command);message('assistant','已执行 '+command);}
+            catch(error){notify(error.message);message('assistant',error.message,false);}
+          };
+          log.append(run);log.scrollTop=log.scrollHeight;return;
+        }
       }
-      panel.hidden=false;
-      const url=new URL($('endpoint').value);
-      if(url.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(url.hostname))throw Error('请使用 HTTPS 模型接口');
-      const model=$('model-id').value.trim();
-      if(!model)throw Error('请填写模型名称');
-      const headers={'Content-Type':'application/json'};
-      const key=$('model-key').value.trim();
-      if(key)headers.Authorization='Bearer '+key;
-      const system='你是导演助手。结合当前场景和对话理解指代。可以用中文解释或追问。若需操作，只返回一条 JSON {"command":"指令"}。可用指令：搭建办公室，宽20米，深24米，4排（也支持车站大厅、宫殿正厅；仅填入参数，由用户确认发送）、让角色A用4秒去找角色B、让角色A走到角色B面前蹲下来拥抱角色B、让角色A沿粉色路径跑去找角色B、让角色A挥手、让角色A踢腿3秒、播放、暂停、撤销、俯视图、机位视角、导演视角。可将同一人的走位和多个连续动作合并在一条指令中。可替换角色全名、秒数和姿势。不要编造不支持的功能。当前场景：'+JSON.stringify(context());
-      pending=true;input.placeholder='正在等待模型回复…';
-      const response=await fetch(url,{method:'POST',headers,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000),
-        body:JSON.stringify({model,messages:[{role:'system',content:system},...previous,{role:'user',content:text}]})});
-      if(!response.ok)throw Error('模型接口返回 '+response.status);
-      const reply=(await response.json()).choices?.[0]?.message?.content;
-      if(typeof reply!=='string')throw Error('模型没有返回文本');
-      let command;
-      try{command=JSON.parse(reply).command;}catch{}
-      if(typeof command!=='string'){message('assistant',reply);return;}
-      message('assistant','建议执行「'+command+'」');
-      const run=document.createElement('button');
-      run.textContent='执行这条指令';
-      run.onclick=()=>{
-        try{execute(command);run.disabled=true;message('assistant','已执行 '+command);}
-        catch(error){notify(error.message);message('assistant',error.message);}
-      };
-      log.append(run);log.scrollTop=log.scrollHeight;
+      execute(command);
+      message('assistant','已执行「'+command+'」');
     }catch(error){
-      const reason=error instanceof TypeError?'请检查接口地址、网络和跨域设置':error.message;
-      message('assistant',reason);notify(reason);
+      if(check!==version)return;
+      const reason=error.name==='TimeoutError'?'请求超时，可能已计费，请先核对星核任务记录':error instanceof TypeError||error instanceof SyntaxError?'服务未返回有效指令，请检查连接后重试':error.message;
+      message('assistant',reason,false);notify(reason);panel.hidden=false;
       if(!input.value)input.value=text;
     }finally{
-      pending=false;input.placeholder='试试「让 A 用 4 秒去找 B」';
+      pending=false;
+      input.placeholder=mode==='local'?'试试「让 A 用 4 秒去找 B」':'描述你想让人物或机位做什么';
     }
   };
+  state(false,'点「选模型」启用星核文本对话，当前仅执行本地指令。');
 }
