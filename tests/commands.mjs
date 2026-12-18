@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseCommand,compileSteps,planApproach,keepIndependentClips} from '../director-studio/commands.js';
+import {parseCommand,compileSteps,planApproach,keepIndependentClips,verifyDirection} from '../director-studio/commands.js';
 import {poseNames} from '../director-studio/scene/scene.js?v=sequence1';
 
 const actors=['小林','小包','小林子','角色B'].map((name,i)=>({
@@ -22,8 +22,8 @@ actors[1].begin=1;
 actors[1].seconds=4;
 const snapshot=structuredClone(actors);
 const route=planApproach(request);
-assert.equal(route.begin+route.seconds,5);
-assert.equal(route.path.at(-1)[0],1.6-.57);
+assert.equal(route.begin,0);
+assert.equal(route.path.at(-1)[0],2-.57);
 assert.deepEqual(actors,snapshot);
 
 const painted=parse('让小林根据路线去找小包并走到小包面前蹲下来拥抱小包');
@@ -59,3 +59,10 @@ for(const text of ['找小包，然后小林蹲下抱住小包','小林找小包
   assert.deepEqual(compileSteps(r,2,0).map(c=>c.pose.pose),['squat','lowHug']);
 }
 assert.throws(()=>parse('小林找小包，然后角色B蹲下'));
+
+const currentGoal={point:[3,0,2],yaw:Math.PI/2};
+const fixed=planApproach(request,currentGoal);
+assert.deepEqual(fixed.path.at(-1),[3.57,0,2]);
+const correction='让小林走到小包面前不是小包走到小林面前';
+assert.throws(()=>verifyDirection(correction,parse('让小包去找小林'),actors));
+verifyDirection(correction,request,actors);

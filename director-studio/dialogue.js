@@ -1,7 +1,7 @@
 import {directorEndpoint} from './ai-config.js?v=star1';
 
-import {catalog,chat} from './xinghe-text.js?v=star1';
-export function setupDialogue({execute,context,notify}){
+import {catalog,chat} from './xinghe-text.js?v=hold1';
+export function setupDialogue({execute,context,notify,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
   const history=[],status=$('ai-status'),retry=$('ai-retry');
@@ -20,6 +20,16 @@ export function setupDialogue({execute,context,notify}){
   const option=(label,value)=>new Option(label,value);
   let preferred='';
   try{preferred=localStorage.getItem(store)||'';}catch{}
+  function apply(command,original){
+    const result=execute(command,original);
+    if(!result?.done)return message('assistant','已执行「'+command+'」');
+    message('assistant','正在预演 '+result.label);
+    const line=log.lastElementChild,entry=history.at(-1);
+    result.done.then(outcome=>{
+      entry.content=outcome+' · '+result.label;
+      line.textContent='导演 · '+entry.content;
+    });
+  }
   function state(enabled,hint){
     version++;
     history.length=0;
@@ -115,6 +125,7 @@ export function setupDialogue({execute,context,notify}){
     const text=input.value.trim();
     if(!text||pending)return;
     if(text.length>1000)return notify('请将指令分成每段 1000 字以内');
+    if(mode!=='local')pauseForDirection(text);
     const payload={text,history:history.slice(),scene:context()};
     const check=version,usingAI=mode!=='local';
     message('user',text);input.value='';input.blur();
@@ -136,14 +147,13 @@ export function setupDialogue({execute,context,notify}){
           run.textContent='确认执行';
           run.onclick=()=>{
             run.disabled=true;
-            try{if(check!==version||JSON.stringify(payload.scene)!==JSON.stringify(context()))throw Error('场景或配置已改变，请重新发送');execute(command);message('assistant','已执行 '+command);}
+            try{if(check!==version||JSON.stringify(payload.scene)!==JSON.stringify(context()))throw Error('场景或配置已改变，请重新发送');apply(command,text);}
             catch(error){notify(error.message);message('assistant',error.message,false);}
           };
           log.append(run);log.scrollTop=log.scrollHeight;return;
         }
       }
-      execute(command);
-      message('assistant','已执行「'+command+'」');
+      apply(command,text);
     }catch(error){
       if(check!==version)return;
       const reason=error.name==='TimeoutError'?'请求超时，可能已计费，请先核对星核任务记录':error instanceof TypeError||error instanceof SyntaxError?'服务未返回有效指令，请检查连接后重试':error.message;

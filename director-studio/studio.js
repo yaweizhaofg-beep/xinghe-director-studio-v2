@@ -1,7 +1,7 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
-import {setupDialogue} from './dialogue.js?v=star1';
-import {parseCommand, planApproach, compileSteps, keepIndependentClips} from './commands.js?v=star1';
+import {setupDialogue} from './dialogue.js?v=hold1';
+import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=hold1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=turn1';
@@ -122,7 +122,8 @@ function cameraValue(item, t) {
 }
 // Sampling the same heading for the gizmo and renderer prevents snap-back on paths.
 function actorFrame(item){
-    const progress=routePhase(item,time);
+    const frameTime=item.holdAt??time;
+    const progress=routePhase(item,frameTime);
     const walking=item.path.length>1 && ['stand','walk','run'].includes(item.pose) && !item.attached;
     const value=walking ? samplePath(item.path, progress) : {point:item.pos,yaw:item.yaw||0,distance:0};
     if(walking && item.path.length>2){
@@ -131,19 +132,20 @@ function actorFrame(item){
       const after=samplePath(item.path,progress+radius).point;
       value.yaw=Math.atan2(after[0]-before[0],after[2]-before[2]);
     }
-    const action=liveClip(item,time);
-    const previous=item.clips?.reduce((last,c)=>c.start+c.length<=time&&(!last||c.start>last.start)?c:last,null);
+    if(item.holdAt!=null)value.distance=0;
+    const action=liveClip(item,frameTime);
+    const previous=item.clips?.reduce((last,c)=>c.start+c.length<=frameTime&&(!last||c.start>last.start)?c:last,null);
     const directed=action||previous;
     const driven=walking||!!directed?.transition;
     if(directed?.transition){
       const {yaw,previous:from}=directed.transition;
-      const mix=T.MathUtils.smoothstep(phase(directed,time),0,.8);
+      const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
       value.yaw+=turn*(from==='stand'?mix:1);
     }
     const baseYaw=value.yaw;
     if(driven)value.yaw+=item.headingOffset||0;
-    return {value,progress,action,directed,driven,baseYaw};
+    return {value,progress,action,directed,driven,baseYaw,frameTime};
 }
 function anglesOf(item){
   const angles=[...(item.rotation||[0,T.MathUtils.radToDeg(item.yaw||0),0])];
@@ -169,7 +171,7 @@ function updateScene() {
     if (door) door.rotation.y=item.open ? Math.PI*.58 : 0;
   }
   for (const item of data.items.filter(item=>item.type==='actor')) {
-    const {value,progress,action,directed}=actorFrame(item);
+    const {value,progress,action,directed,frameTime}=actorFrame(item);
     const {root}=item.visual;
     root.position.fromArray(value.point); root.rotation.set(0,value.yaw,0,'YXZ');
     const prop=get(item.attached);
@@ -180,12 +182,12 @@ function updateScene() {
       if (item.pose==='sit') root.position.y+=.46-.49*ages[item.age][1];
     }
     if(directed?.transition&&directed.kind==='pose'){
-      const mix=T.MathUtils.smoothstep(phase(directed,time),0,.8);
+      const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const from=directed.transition.previous;
       renderPose({...item,pose:directed.pose.pose,transition:{previous:from,mix},
         joints:{},jointAxes:{},boneOverrides:{}},0,0);
     }else if(action?.kind==='pose'){
-      const strength=Math.sin(Math.PI*phase(action,time))**2;
+      const strength=Math.sin(Math.PI*phase(action,frameTime))**2;
       renderPose({...item,...action.pose},progress,value.distance);
       const rig=item.visual;
       if(rig.loaded){
@@ -194,7 +196,7 @@ function updateScene() {
         root.position.lerpVectors(new T.Vector3().fromArray(value.point),posedPosition,strength);
         root.quaternion.slerpQuaternions(new T.Quaternion().setFromEuler(new T.Euler(0,value.yaw,0)),posedRotation,strength);
       }
-    }else renderPose(item,progress,value.distance);
+    }else renderPose(item.holdAt!=null&&['walk','run'].includes(item.pose)?{...item,pose:'stand'}:item,progress,value.distance);
   }
   for (const item of data.items.filter(item=>item.type==='camera')) {
     const current=cameraValue(item,time);
@@ -243,6 +245,7 @@ function enforceCollisions(){
  try{
   const result=sceneCollision(data.items,safeShapes);
   if(result.hit){
+   finishPreview('预演中断，'+result.hit.message);
    blockedUntil=performance.now()+2500;
    collisionBlocked=true;
    if(safeScene){recoverSafeScene();collisionBlocked=false;}
@@ -273,7 +276,7 @@ function select(id) {
   $('cast-tools').hidden=item.type!=='actor';
   $('reference').value=item.reference||'';
   $('name').value=item.name; $('note').value=item.note||''; $('note').parentElement.hidden=item.type==='prop';
-  const shownPosition=item.type==='camera'?cameraValue(item,time).pos:item.type==='actor'&&item.path.length>1&&['stand','walk','run'].includes(item.pose)?samplePath(item.path,routePhase(item,time)).point:item.pos;
+  const shownPosition=item.type==='camera'?cameraValue(item,time).pos:item.type==='actor'?actorFrame(item).value.point:item.pos;
   shownPosition.forEach((value,i)=>$( ['x','y','z'][i]).value=value.toFixed(2));
   $('actor-tools').hidden=item.type!=='actor';
   $('camera-tools').hidden=item.type!=='camera';
@@ -418,7 +421,13 @@ function switchView(mode) {
   if(mode){transform.detach();$('dialogue').hidden=true;}
   else select(currentId);
 }
+let routePreview=null;
+function finishPreview(result){
+  if(!routePreview)return;
+  routePreview.resolve(result);routePreview=null;
+}
 function seek(value) {
+  finishPreview('已暂停');
   // Scrubbing jumps between independent frames. Validate the destination pose.
   safeShapes=null;
   time=T.MathUtils.clamp(value,0,duration()); playing=false;
@@ -452,7 +461,7 @@ function tracks() {
   $('clip-sec').value=selected?.length||''; $('clip-color').value=selected?.color||'#896345';
   $('tracks').replaceChildren(...orderedItems().filter(i=>i.type==='actor'||i.type==='camera').map(item=>{
     const track=document.createElement('div');track.className='track';
-    const name=document.createElement('span');name.textContent=item.name;
+    const name=document.createElement('span');name.textContent=item.name+(item.holdAt!=null?' · 暂停':'');
     const lane=document.createElement('div'); lane.className='lane'; lane.title='点击定位播放时间';
     const stacked=routeClips(item).length && item.clips?.length;
     if(stacked)lane.style.height='44px';
@@ -533,6 +542,8 @@ function drawPath() {
   for (const node of [...pathGuide.children]) { pathGuide.remove(node);node.geometry.dispose();node.material.dispose(); }
   const item=active(), draft=routeDraft?.points || item.path;
   const color=routeDraft?.color||routeColor(item);
+  $('resume-motion').hidden=item.holdAt==null;
+  $('resume-motion').disabled=!!item.locked;
   $('edit-route').hidden=item.path.length<2||item.type==='prop';
   syncPins(draft,color);
   const points=draft.map(p=>new T.Vector3(p[0],.026,p[2]));
@@ -640,7 +651,7 @@ function endRoute(commit) {
     if(color!==routeColor(item))for(const clip of item.routeClips||[])clip.color=color;
     item.routeColor=color;
     if(fresh||JSON.stringify(points)!==JSON.stringify(item.path)){
-      delete item.drawnPath;
+      delete item.holdAt;delete item.drawnPath;
       item.path=points;
       item.pos=[...points[0]];
       if(item.type==='actor'){if(!['walk','run'].includes(item.pose))item.pose='stand';item.attached=null;}
@@ -650,6 +661,11 @@ function endRoute(commit) {
   }
   transform.enabled=orbit.enabled=true;select(id);draftUi();
 }
+$('resume-motion').onclick=()=>{
+  const item=active();
+  if(item.locked)return;
+  seek(time);delete item.holdAt;select(item.id);tracks();save();
+};
 $('edit-route').onclick=$('draw-route').onclick=beginRoute;
 $('undo-point').onclick=()=>{const prior=routeDraft.strokes.pop();if(prior){Object.assign(routeDraft,prior);draftUi();}};
 $('route-color').oninput=e=>{rememberRoute();routeDraft.color=e.target.value;draftUi();};
@@ -664,7 +680,7 @@ $('delete-route').onclick=$('clear-route').onclick=()=>{
   if(active().locked)return setStatus('请先解锁');
   if(routeDraft)endRoute(false);
   const item=active();
-  item.path=[];delete item.routeClips;delete item.drawnPath;
+  item.path=[];delete item.holdAt;delete item.routeClips;delete item.drawnPath;
   selectedClip=null;select(currentId);tracks();save();setStatus('已删除路线，保留动作。可撤销');
 };
 const surface=viewport.domElement;
@@ -731,7 +747,7 @@ window.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&routeDraft)endRoute(false);
 });
 function move(item,next) {
-  const origin=item.type==='actor'&&item.path.length>1&&['stand','walk','run'].includes(item.pose)?samplePath(item.path,routePhase(item,time)).point:item.pos;
+  const origin=item.type==='actor'?actorFrame(item).value.point:item.pos;
   const delta=next.map((n,i)=>n-origin[i]); item.pos=item.pos.map((n,i)=>n+delta[i]);
   for(const key of ["path","drawnPath"])if(item[key])item[key]=item[key].map(p=>p.map((n,i)=>n+delta[i]));
   if(item.type==='camera'&&item.keys.length){
@@ -741,7 +757,7 @@ function move(item,next) {
     item.keys.sort((a,b)=>a.time-b.time);
   }
 }
-transform.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value; if(e.value){playing=false;iconButton($('play'),'play','播放');}else{ select(currentId); tracks();save(); }});
+transform.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value; if(e.value){finishPreview('已暂停');playing=false;iconButton($('play'),'play','播放');}else{ select(currentId); tracks();save(); }});
 transform.addEventListener('objectChange',()=>{if(transform.dragging){const item=active();if(gizmoMode==='translate')move(item,handle.position.toArray());else if(gizmoMode==='rotate'){setAngles(item,[handle.rotation.x,handle.rotation.y,handle.rotation.z].map(T.MathUtils.radToDeg));}else if(item.type==='actor'){
  const axis=({X:'x',Y:'y',Z:'z'})[transform.axis]||'x';
  item.scale=Array(3).fill(T.MathUtils.clamp(handle.scale[axis],.1,3));
@@ -792,7 +808,7 @@ $('export-names').onchange=event=>{
 };
 for(const [i,id] of ['x','y','z'].entries()) $(id).onchange=event=>{
   if(!Number.isFinite(event.target.valueAsNumber))return;
-  if(active().locked)return;const selected=active();const p=[...(selected.type==='camera'?cameraValue(selected,time).pos:selected.type==='actor'&&selected.path.length>1&&['stand','walk','run'].includes(selected.pose)?samplePath(selected.path,routePhase(selected,time)).point:selected.pos)];p[i]=event.target.valueAsNumber;move(active(),p);select(currentId);tracks();save();
+  if(active().locked)return;const selected=active();const p=[...(selected.type==='camera'?cameraValue(selected,time).pos:selected.type==='actor'?actorFrame(selected).value.point:selected.pos)];p[i]=event.target.valueAsNumber;move(active(),p);select(currentId);tracks();save();
 };
 for(const [key,label] of Object.entries(jointLabels)) $('joint').add(new Option(label,key));
 $('joint').onchange=()=>$('joint-angle').value=active().joints[$('joint').value]||0;
@@ -917,6 +933,7 @@ function frame(now) {
   if(!cameraMode&&!routeDraft)orbit.update();
   updateScene();
   enforceCollisions();
+  if(routePreview&&time>=routePreview.end)finishPreview('预演完成');
   for(const item of data.items)item.visual.root.visible=!item.hidden;
   for(const marker of pathGuide.children.filter(n=>n.userData.endpoint)){
     marker.visible=!data.items.some(i=>i.type==='actor'&&!i.hidden&&Math.hypot(i.visual.root.position.x-marker.position.x,i.visual.root.position.z-marker.position.z)<.27*(i.scale?.[0]||1));
@@ -1121,6 +1138,7 @@ function restore(raw){
  const ids=new Set();
  for(const item of next.items){
   if(typeof item.id!=='string'||ids.has(item.id)||typeof item.name!=='string'||!['actor','prop','camera'].includes(item.type)||!finiteArray(item.pos,3)||!Array.isArray(item.path)||!item.path.every(p=>finiteArray(p,3))||!Number.isFinite(item.begin)||!Number.isFinite(item.seconds)||item.seconds<=0)throw Error('工程对象格式不正确');
+  if(item.holdAt!=null&&(!Number.isFinite(item.holdAt)||item.holdAt<0))throw Error('暂停时间错误');
   if(item.headingOffset!=null&&!Number.isFinite(item.headingOffset))throw Error('朝向格式错误');
   if(item.drawnPath&&(!Array.isArray(item.drawnPath)||!item.drawnPath.every(p=>finiteArray(p,3))))throw Error('原始路线格式错误');
   ids.add(item.id);
@@ -1381,9 +1399,12 @@ function initWorkspace(){
   });
   setupDialogue({
     execute:runCommand, notify:setStatus,
+    pauseForDirection:text=>{
+      if(playing&&!recorder&&/找|走|跑|靠近|抱|面前|来到/.test(text))seek(time);
+    },
     context:()=>({
       selected:active().name,poses:Object.values(poseNames),
-      items:data.items.filter(i=>!i.hidden).map(i=>({name:i.name,type:i.type,position:i.pos,locked:i.locked,path:!!i.path.length,pose:i.pose,rotation:i.rotation}))
+      items:data.items.filter(i=>!i.hidden).map(i=>({name:i.name,type:i.type,position:i.pos,held:i.holdAt!=null,locked:i.locked,path:!!i.path.length,pose:i.pose,rotation:i.rotation}))
     })
   });
   window.addEventListener('keydown',e=>{
@@ -1394,7 +1415,7 @@ function initWorkspace(){
   });
 }
 
-function runCommand(text){
+function runCommand(text,original=text){
   if(recorder||routeDraft)throw Error('请先结束绘制或录制');
   if(planScene(text)){$('dialogue').hidden=true;return;}
   if(text==='撤销')return historyStep(-1);
@@ -1427,6 +1448,7 @@ function runCommand(text){
   }
   const actors=data.items.filter(item=>item.type==='actor'&&!item.hidden);
   const request=parseCommand(text,actors,actors.includes(active())?active():null,poseNames);
+  verifyDirection(original,request,actors);
   const {actor,target,steps}=request;
   if(actor.locked)throw Error('请先在图层解锁'+actor.name);
   if(!target&&steps.length===1&&steps[0].pose!=='hold'){
@@ -1440,18 +1462,22 @@ function runCommand(text){
     return;
   }
   if(target?.attached)throw Error(target.name+' 正在使用道具，请先让该角色离开道具');
-  const route=target?planApproach(request):null;
+  const targetTime=target?.holdAt??time;
+  const mover=actor.holdAt!=null&&!request.move?.along?{...actor,pos:actorFrame(actor).value.point}:actor;
+  const route=target?planApproach({...request,actor:mover},actorFrame(target).value):null;
   const prior=actor.clips||[];
   const existing=route?keepIndependentClips(actor):prior;
   if(route)route.begin=Math.max(route.begin,...existing.map(c=>c.start+c.length));
   const start=route?route.begin+route.seconds:Math.max(time,...clipsFor(actor).map(c=>c.start+c.length));
   const clips=compileSteps(request,start,route?.yaw??actor.visual.root.rotation.y);
   seek(route?0:start);
+  delete actor.holdAt;
+  if(target&&(target.path.length>1||target.clips?.length))target.holdAt=targetTime;
   if(route){
     if(request.move?.along)actor.drawnPath??=actor.path;
     else delete actor.drawnPath;
     delete actor.headingOffset;
-    actor.path=route.path;
+    actor.path=route.path;actor.pos=[...route.path[0]];
     actor.begin=route.begin;
     actor.seconds=route.seconds;
     actor.pose=request.move?.run?'run':'stand';
@@ -1465,6 +1491,11 @@ function runCommand(text){
   const summary=[target&&'走近'+target.name,...steps.map(step=>step.label)].filter(Boolean).join(' → ');
   setStatus(actor.name+' · '+summary+(existing.length<prior.length?'，已替换上次走位动作':'')+'，可撤销');
   play();
+  if(route){
+    const label=actor.name+' → '+target.name+'（原地）'+(steps.length?' · '+steps.map(s=>s.label).join(' → '):'');
+    const done=new Promise(resolve=>{routePreview={resolve,end:clips.at(-1)?clips.at(-1).start+clips.at(-1).length:start};});
+    return {label,done};
+  }
 }
 
 const {sync:syncBackdrop,load:loadBackdrop}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});

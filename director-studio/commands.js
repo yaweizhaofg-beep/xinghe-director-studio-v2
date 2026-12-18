@@ -1,6 +1,3 @@
-import {routeClips} from './timeline/sequence.js';
-import {samplePath} from './scene/scene.js?v=sequence1';
-
 const compact = value => value.replace(/\s/g,'').toUpperCase();
 const verbs = ['跑过去找','跑去找','跑向','跑到','去找一下','去找','走向','走到','来到','靠近','找到','找'];
 const embraces = ['拥抱一下','拥抱','抱住','抱一抱','抱抱'];
@@ -94,15 +91,10 @@ export function parseCommand(text,actors,selected,poses){
   return {actor,target,move,steps};
 }
 
-export function planApproach({actor,target,move={},steps}){
+export function planApproach({actor,target,move={},steps},goal={point:target.pos,yaw:target.yaw||0}){
   const {along,run,front,seconds}=move;
   if(along&&actor.path.length<2)throw Error('请先为'+actor.name+'画一条路线');
   const path=along?(actor.drawnPath||actor.path).map(point=>[...point]):[[...actor.pos]];
-  const moving=target.path.length>1&&['stand','walk','run'].includes(target.pose);
-  const clips=moving?[...routeClips(target)].sort((a,b)=>a.start-b.start):[];
-  const end=clips.reduce((n,c)=>Math.max(n,c.start+c.length),0);
-  const goal=clips.length?samplePath(target.path,clips.at(-1).to):{point:target.pos,yaw:target.yaw||0};
-  if(clips.length)goal.yaw+=target.headingOffset||0;
   const [x,,z]=goal.point;
   const hugging=steps.some(s=>s.pose==='hug');
   const gap=(hugging ? .57 : 1.05)*Math.max(actor.scale?.[0]||1,target.scale?.[0]||1);
@@ -122,9 +114,10 @@ export function planApproach({actor,target,move={},steps}){
   }
   const stop=offset(angle,gap);
   if(Math.hypot(path.at(-1)[0]-stop[0],path.at(-1)[2]-stop[2])>.001)path.push(stop);
+  if(path.length===1)path.push([...path[0]]);
   const metres=path.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-path[i][0],p[2]-path[i][2]),0);
   const length=seconds??Math.max(1,Math.round(metres/(run?3:1.3)*10)/10);
-  return {path,seconds:length,begin:Math.max(0,end-length),yaw:angle+Math.PI};
+  return {path,seconds:length,begin:0,yaw:angle+Math.PI};
 }
 
 export function compileSteps(request,start,yaw){
@@ -151,4 +144,17 @@ export function keepIndependentClips(actor){
     if(linked)arrival=c.start+c.length;
     return !linked;
   });
+}
+
+// Trust an explicit subject and target over a model paraphrase, including corrections.
+export function verifyDirection(text,request,actors){
+  const source=compact(text).replace(/^不是.+?(?:而是|，是|,是)/,'').split(/(?:而?不是|不要让|别让)/)[0];
+  const names=actors.map(a=>({name:compact(a.name),actor:a})).filter(i=>i.name).sort((a,b)=>b.name.length-a.name.length);
+  const subject=names.find(n=>source.replace(/^(?:请)?(?:让|叫)?/,'').startsWith(n.name));
+  if(!subject)return;
+  const verb=source.slice(source.indexOf(subject.name)+subject.name.length).match(/(?:去找|走向|走到|跑到|跑向|靠近|来到|找)(.+)/);
+  if(!verb)return;
+  const target=names.find(n=>verb[1].startsWith(n.name));
+  if(target&&(subject.actor!==request.actor||target.actor!==request.target))
+    throw Error('模型理解的走位与原句不一致，未执行。请指定'+subject.actor.name+'走向'+target.actor.name);
 }
