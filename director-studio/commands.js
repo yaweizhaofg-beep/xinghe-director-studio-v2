@@ -4,6 +4,7 @@ import {samplePath} from './scene/scene.js?v=sequence1';
 const compact = value => value.replace(/\s/g,'').toUpperCase();
 const verbs = ['跑过去找','跑去找','跑向','跑到','去找一下','去找','走向','走到','来到','靠近','找到'];
 const embraces = ['拥抱一下','拥抱','抱住','抱一抱','抱抱'];
+const routePrefix = /^(?:沿着?|顺着|跟着|依照|依据|根据|按照?|沿用)(?:我)?(?:刚才|已经|之前)?(?:画好|画出|绘制|标注|画|指定|规划|现有)?的?(?:这条|该)?(?:粉色|粉红色)?的?(?:路径|路线|轨迹|线路|线)(?:1)?[，,]?/;
 const connectors = /^(?:[，,。；;！!、]|紧接着|接下来|然后|接着|随后|之后|并且|并|再|先)+/;
 
 export function parseCommand(text,actors,selected,poses){
@@ -45,11 +46,15 @@ export function parseCommand(text,actors,selected,poses){
     rest=rest.replace(connectors,'');
     if(!rest)break;
     if(steps.length>30)throw Error('动作过多，请分段安排');
-    const before=duration();
-    const along=rest.match(/^沿着?(?:粉色)?(?:路径|路线|轨迹)(?:1)?/);
-    if(along)rest=rest.slice(along[0].length);
+    let before=duration();
+    const along=rest.match(routePrefix);
+    if(along){
+      rest=rest.slice(along[0].length);
+      before??=duration();
+    }
     const verb=verbs.find(v=>rest.startsWith(v));
     const hug=embraces.find(v=>rest.startsWith(v));
+    if(along&&!verb&&!hug)throw Error('请在路线后写明目标，例如「根据路线去找小包」');
     if(verb||hug){
       rest=rest.slice((verb||hug).length);
       const next=takeActor(target);
@@ -65,6 +70,7 @@ export function parseCommand(text,actors,selected,poses){
         move={along:!!along||!!move?.along,run:verb.startsWith('跑')||!!move?.run,
           front:['面前','身前'].includes(location?.[1])||!!move?.front,seconds:seconds??move?.seconds};
       }else{
+        if(along)move={...move,along:true};
         steps.push({pose:'hug',seconds,label:'拥抱'+target.name});
       }
       continue;

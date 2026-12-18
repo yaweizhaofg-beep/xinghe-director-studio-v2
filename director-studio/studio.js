@@ -1,7 +1,7 @@
 import {setupBlender} from './scene/blender.js';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
 import {setupDialogue} from './dialogue.js?v=sequence1';
-import {parseCommand, planApproach, compileSteps} from './commands.js?v=sequence1';
+import {parseCommand, planApproach, compileSteps} from './commands.js?v=route2';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
 import { sceneCollision } from './scene/collision.js?v=palm2';
