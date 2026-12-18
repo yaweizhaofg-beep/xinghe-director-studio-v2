@@ -87,3 +87,7 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #identity input,#reference{width:100%;margin-top:4px}
 #copy-cast{font-size:12px;color:#ffbd83;padding-left:0}
 #cast-tools{margin-bottom:8px}
+
+#objects{position:relative;grid-template-columns:minmax(0,1fr)}
+#objects .layer-name{flex:1;min-width:0;cursor:text}
+#objects #layer-editor{position:absolute;right:4px;z-index:2;width:auto;min-width:0;padding:0 5px;color:white;background:#22232c;outline:1px solid #ffad68;border-radius:4px}

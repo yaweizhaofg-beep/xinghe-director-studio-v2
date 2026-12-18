@@ -314,11 +314,49 @@ function sortGrip(item,row,container){
   };
   return grip;
 }
+function editLayerName(item,row,label){
+  if(recorder||routeDraft)return;
+  if(item.locked)return setStatus('请先解锁图层再改名');
+  select(item.id);
+  const input=document.createElement('input');
+  input.id='layer-editor';
+  input.setAttribute('aria-label','重命名图层');
+  input.maxLength=$('name').maxLength;
+  input.value=item.name;
+  const list=$('objects');
+  input.style.left=label.offsetLeft+'px';
+  input.style.top=row.offsetTop+'px';
+  input.style.height=row.offsetHeight+'px';
+  list.append(input);
+  let cancelled=false;
+  input.onblur=()=>{
+    input.remove();
+    if(!cancelled&&get(item.id)===item)renameItem(item,input.value);
+  };
+  input.onkeydown=event=>{
+    event.stopPropagation();
+    if(event.isComposing||!['Escape','Enter'].includes(event.key))return;
+    event.preventDefault();
+    cancelled=event.key==='Escape';
+    input.blur();
+    if(!row.hidden)row.focus();
+  };
+  input.focus();
+  input.select();
+}
 function lists() {
   const entries=orderedItems().map(item=>{
     const button=document.createElement('button'); button.dataset.id=item.id;
     const dot=document.createElement('i'); dot.style.setProperty('--dot',{actor:'#88c8ad',camera:'#94b3ff',prop:'#dfb691'}[item.type]);
     const label=document.createElement('span'); label.textContent=item.name;
+    label.className='layer-name';
+    label.title='双击改名 · F2';
+    label.ondblclick=()=>editLayerName(item,button,label);
+    button.onkeydown=event=>{
+      if(event.key!=='F2'||event.repeat)return;
+      event.preventDefault();
+      editLayerName(item,button,label);
+    };
     const type=document.createElement('small'); type.textContent=item.type==='actor'?(bodyTypes[item.bodyType]||'人物'):item.type==='camera'?'机位':'道具';
     const actions=document.createElement('div');actions.className='object-actions';
     for(const [field,on,off] of [['hidden','◌','◉'],['locked','▣','▫']]){const control=document.createElement('span');control.append(icon(field==='hidden'?(item.hidden?'eyeOff':'eye'):(item.locked?'lock':'unlock')));control.title=field==='hidden'?(item.hidden?'显示':'隐藏'):(item.locked?'解锁':'锁定');control.onclick=e=>{e.stopPropagation();item[field]=!item[field];lists();save();};actions.append(control);}
@@ -565,14 +603,28 @@ transform.addEventListener('objectChange',()=>{if(transform.dragging){const item
  const axis=({X:'x',Y:'y',Z:'z'})[transform.axis]||'x';
  item.scale=Array(3).fill(T.MathUtils.clamp(handle.scale[axis],.1,3));
  }else item.scale=handle.scale.toArray().map(x=>Math.max(.1,x));drawPath();}});
-$('name').onchange=event=>{
-  const item=active(),name=event.target.value.trim();
-  if(!name||item.locked||data.items.some(other=>other!==item&&other.type===item.type&&other.name.toUpperCase()===name.toUpperCase())){
-    event.target.value=item.name;
+function renameItem(item,value){
+  const name=value.trim();
+  if(item.locked)return setStatus('请先解锁图层再改名');
+  if(name===item.name)return;
+  if(!name||data.items.some(other=>other!==item&&other.type===item.type&&other.name.toUpperCase()===name.toUpperCase())){
     return setStatus('请使用非空、未重复的名称');
   }
   item.name=name;
-  lists();save();
+  if(active()===item)$('name').value=name;
+  // Keep the other rows mounted so a blur followed by a click still selects its target.
+  const row=Array.from($('objects').children).find(el=>el.dataset.id===item.id);
+  row.querySelector('.layer-name').textContent=name;
+  row.hidden=!name.includes($('search').value);
+  for(const menu of [$('camera-list'),$('look-at')]){
+    const option=Array.from(menu.options).find(entry=>entry.value===item.id);
+    if(option)option.textContent=name;
+  }
+  tracks();save();
+}
+$('name').onchange=event=>{
+  renameItem(active(),event.target.value);
+  event.target.value=active().name;
 };
 for(const id of ['name','reference']){
   $(id).onkeydown=event=>{
@@ -1041,9 +1093,21 @@ function initializeEditor(){
    actorMenu(e,part);
  });
  window.addEventListener('pointerdown',e=>{if(!e.target.closest('#context-menu'))$('context-menu').hidden=true;});
+ let holdingC=false;
+ window.addEventListener('keyup',event=>{if(event.code==='KeyC')holdingC=false;},true);
+ window.addEventListener('blur',()=>{holdingC=false;});
  window.addEventListener('keydown',e=>{
-  if(e.target.closest('input,select,textarea')||recorder||routeDraft)return;
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey?1:-1);return;}
+  if(e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
+  if(e.code==='KeyC'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)holdingC=true;
+  if((e.metaKey||e.ctrlKey||holdingC)&&e.key.toLowerCase()==='z'&&!e.altKey){
+    e.preventDefault();
+    if(e.repeat)return;
+    if(routeDraft){
+      if(!e.shiftKey&&routeDraft.pointer==null)$('undo-point').click();
+    }else historyStep(e.shiftKey?1:-1);
+    return;
+  }
+  if(routeDraft)return;
   const mode={w:'translate',e:'rotate',r:'scale'}[e.key.toLowerCase()];if(mode)document.querySelector('[data-mode='+mode+']').click();
   if(e.key.toLowerCase()==='f')$('focus').click();if(e.code==='Space'){e.preventDefault();$('play').click();}
   if(e.key==='Escape'){$('context-menu').hidden=true;}
