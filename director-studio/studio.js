@@ -1,6 +1,8 @@
-import {setupBlender} from './scene/blender.js';
-import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=link2';
-import {setupDialogue} from './dialogue.js?v=hold1';
+import {clayPass} from './scene/clay.js';
+import {validLayout} from './scene/layout.js';
+import {setupBlender} from './scene/blender.js?v=clay1';
+import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=clay1';
+import {setupDialogue} from './dialogue.js?v=clay1';
 import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=hold1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
@@ -10,6 +12,7 @@ import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
 const { scene, grid } = buildSet();
+const renderStyle=clayPass(scene);
 const sceneCamera = new T.PerspectiveCamera(48,1,.05,500);
 sceneCamera.position.set(4,3.3,8.5);
 const filmCamera = new T.PerspectiveCamera(40,16/9,.05,500);
@@ -67,7 +70,13 @@ function setStatus(message){
   clearTimeout(statusTimer);
   statusTimer=setTimeout(()=>$('status').textContent='',4200);
 }
+function setClay(value){
+  data.clay=value;save();
+  setStatus(value?'白模已开启，截图与视频同步':'已恢复原色');
+}
+$('clay').onclick=()=>setClay(!data.clay);
 function save() {
+  $('clay').setAttribute('aria-pressed',String(!!data.clay));
   if(!checkingCollision&&allModelsReady()){updateScene();if(!enforceCollisions())return;}
   const {items,...settings}=data;
   try {
@@ -185,7 +194,7 @@ function updateScene() {
       const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const from=directed.transition.previous;
       renderPose({...item,pose:directed.pose.pose,transition:{previous:from,mix},
-        joints:{},jointAxes:{},boneOverrides:{}},0,0);
+        joints:directed.pose.joints||{},jointAxes:directed.pose.jointAxes||{},boneOverrides:directed.pose.boneOverrides||{}},0,0);
     }else if(action?.kind==='pose'){
       const strength=Math.sin(Math.PI*phase(action,frameTime))**2;
       renderPose({...item,...action.pose},progress,value.distance);
@@ -426,7 +435,10 @@ function finishPreview(result){
   if(!routePreview)return;
   routePreview.resolve(result);routePreview=null;
 }
+let lastRange=null,previewStart=null,recordEnd=null;
 function seek(value) {
+  if(playing&&!recorder&&previewStart!=null&&time-previewStart>=.25)lastRange=[previewStart,time];
+  previewStart=null;
   finishPreview('已暂停');
   // Scrubbing jumps between independent frames. Validate the destination pose.
   safeShapes=null;
@@ -436,6 +448,7 @@ function seek(value) {
 function play() {
   if(routeDraft)return;transform.detach();
   if(time>=duration()) time=0;
+  if(!recorder){previewStart=time;lastRange=null;}
   playing=true; iconButton($('play'),'pause','暂停');
 }
 
@@ -528,7 +541,7 @@ $('split-clip').onclick=()=>{
   const c=selection();if(!c)return;
   const n=time-c.start;if(n<.2||c.length-n<.2){setStatus('把播放头移到片段中间，两侧至少保留 0.2 秒。');return;}
   const item=get(selectedClip.owner),left=editable(item,c),middle=phase(c,time);
-  const right={...left,id:crypto.randomUUID(),start:time,length:c.length-n,from:middle};
+  const right={...structuredClone(left),id:crypto.randomUUID(),start:time,length:c.length-n,from:middle};
   left.length=n;left.to=middle;(c.kind==='route'?item.routeClips:item.clips).push(right);
   selectedClip.id=right.id;finishEdit();
 };
@@ -928,8 +941,9 @@ function renderExport() {
 function frame(now) {
   const delta=previousFrame===0 ? 0 : Math.min(.12,(now-previousFrame)/1000);
   previousFrame=now;
-  const stopped=playing&&time+delta>=duration();
-  if(playing)time=Math.min(duration(),time+delta);
+  const end=recorder?recordEnd:duration();
+  const stopped=playing&&time+delta>=end;
+  if(playing)time=Math.min(end,time+delta);
   if(!cameraMode&&!routeDraft)orbit.update();
   updateScene();
   enforceCollisions();
@@ -943,6 +957,7 @@ function frame(now) {
   filmCamera.updateMatrixWorld();
   grid.visible=pathGuide.visible=transform.getHelper().visible=false;
   for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=false;
+  renderStyle(data,()=>{
   film.render(scene,filmCamera);
   nameLayer.hidden=!cameraMode||!data.exportNames;
   if(!nameLayer.hidden&&!recorder)renderNames();
@@ -964,6 +979,7 @@ function frame(now) {
     for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=!item.hidden;
     viewport.render(scene,sceneCamera);
   }
+  });
   const occupied=[];
   for(const item of data.items.filter(i=>i.tag)){
     const anchor=item.type==='actor'?labelAnchor(item):item.visual.root.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.24,0));
@@ -1046,15 +1062,29 @@ $('record').onclick=()=>{
   if(recorder) return;
   if(!allModelsReady()||collisionBlocked){setStatus('人物未就绪或存在碰撞，暂不能录制。');return;}
   if(!window.MediaRecorder||!exportCanvas.captureStream){setStatus('当前浏览器不支持录制，可以先截图。');return;}
-  if(routeDraft)endRoute(false);
-  const mimeType=['video/mp4;codecs=avc1.42001f','video/webm;codecs=vp8'].find(type=>MediaRecorder.isTypeSupported(type));
+  if(routeDraft)return;
+  if(playing)seek(time);
+  if(lastRange&&lastRange[1]<=duration()&&(lastRange[0]>.01||lastRange[1]<duration()-.01)){
+    $('record-part').textContent='刚才预演 · '+lastRange.map(n=>n.toFixed(2)).join(' – ')+' 秒';
+    $('record-range').showModal();return;
+  }
+  recordRange(0,duration());
+};
+$('record-cancel').onclick=()=>$('record-range').close();
+$('record-full').onclick=()=>recordRange(0,duration());
+$('record-part').onclick=()=>recordRange(...lastRange);
+function recordRange(start,end,secondTry=false){
+  $('record-range').close();
+  recordEnd=end;
+  const formats=['video/mp4;codecs=avc1.42001f','video/webm;codecs=vp8'].filter(type=>MediaRecorder.isTypeSupported(type));
+  const mimeType=formats[secondTry?1:0];
   if(!mimeType){setStatus('当前浏览器不支持所需录制格式。');return;}
   // Prime the recording canvas with the start of the shot before stream capture.
-  seek(0);updateScene();filmCamera.updateMatrixWorld();
+  seek(start);updateScene();filmCamera.updateMatrixWorld();
   const helpers=[grid,pathGuide,transform.getHelper(),...data.items.filter(i=>i.type==='camera').map(i=>i.visual.root)];
   const visibility=helpers.map(node=>node.visible);
   helpers.forEach(node=>node.visible=false);
-  try{film.render(scene,filmCamera);renderExport();}
+  try{renderStyle(data,()=>film.render(scene,filmCamera));renderExport();}
   finally{helpers.forEach((node,i)=>node.visible=visibility[i]);}
   const stream=exportCanvas.captureStream(30);
   let mediaRecorder;
@@ -1067,13 +1097,20 @@ $('record').onclick=()=>{
     const interrupted=mediaRecorder.interrupted;
     stream.getTracks().forEach(t=>t.stop());recorder=null;seek(time);
     lockForRecording(false);iconButton($('record'),'record','录制参考视频');
-    if(!chunks.length){setStatus('没有录到画面，请重试。');return;}
+    if(!chunks.length){
+      if(!secondTry&&!interrupted&&formats.length>1&&time>=end){recordRange(start,end,true);return;}
+      setStatus(interrupted?'起始画面发生碰撞，已停止录制':'没有录到画面，请重试。');return;
+    }
     const blob=new Blob(chunks,{type:mimeType});
     addMedia(blob,mimeType.startsWith('video/mp4')?'mp4':'webm',name);
     setStatus(interrupted?'碰撞导致录制中断，仅已录片段存入素材。':'视频已存到参考素材。');
   };
   recorder=mediaRecorder;
-  try{mediaRecorder.start();}
+  try{
+    mediaRecorder.start(500);
+    renderExport();
+    stream.getVideoTracks()[0].requestFrame?.();
+  }
   catch{stream.getTracks().forEach(t=>t.stop());recorder=null;setStatus('录像未能启动。');return;}
   iconButton($('record'),'stop','停止录制');lockForRecording(true);setStatus('正在录制当前机位…');play();
 };
@@ -1112,8 +1149,17 @@ function setInspector(tab){
  if(tab==='motion')$('timeline').hidden=false;
  resizeStage();
 }
+// Edit the same pose the renderer samples, including the held last AI action.
+function poseAt(item,write=false){
+ const {action,directed}=actorFrame(item);
+ const clip=action|| (directed?.transition?directed:null);
+ if(clip?.kind!=='pose')return item;
+ if(write&&clip.transition)clip.routeAction=false;
+ return clip.pose;
+}
 function syncPose(){
- const item=active();if(item?.type!=='actor')return;
+ if(active()?.type!=='actor')return;
+ const item=poseAt(active());
  document.querySelectorAll('[data-pose]').forEach(b=>b.ariaPressed=String(item.pose===b.dataset.pose));
  for(const input of document.querySelectorAll('[data-joint]')){const value=item.jointAxes?.[input.dataset.joint]?.[Number(input.dataset.axis)]||0;input.value=value;input.nextElementSibling.value=Math.round(value)+'°';}
 }
@@ -1156,12 +1202,12 @@ function restore(raw){
  }
  if(next.backdrop){
    const asset=next.backdrop;
-   if(typeof asset.name!=='string'||!(/^[a-f0-9]{64}$/).test(asset.hash)||!finiteArray([asset.scale,asset.angle,asset.x,asset.y,asset.z],5)||asset.scale<=0)throw Error('场景参数无效');
+   if(typeof asset.name!=='string'||(asset.layout?!validLayout(asset.layout):!(/^[a-f0-9]{64}$/).test(asset.hash))||!finiteArray([asset.scale,asset.angle,asset.x,asset.y,asset.z],5)||asset.scale<=0)throw Error('场景参数无效');
  }
  if(!sizes[next.aspect]||!next.items.some(i=>i.id===next.camera&&i.type==='camera'))throw Error('画幅或主机位无效');
  seek(0);safeScene=null;selectedClip=null;if(routeDraft)endRoute(false);transform.detach();
  for(const item of data.items){scene.remove(item.visual.root);item.tag?.remove();}
- data=next;syncBackdrop();currentId=data.items[0].id;data.items.forEach(mount);$('aspect').value=data.aspect;resizeFilm();lists();
+ data=next;lastRange=null;syncBackdrop();currentId=data.items[0].id;data.items.forEach(mount);$('aspect').value=data.aspect;resizeFilm();lists();
 }
 function historyStep(delta){
  const next=historyIndex+delta;if(next<0||next>=history.length||recorder)return;
@@ -1194,7 +1240,7 @@ function initializeEditor(){
    const row=document.createElement('div');row.className='joint-slider';const name=document.createElement('span');name.textContent=text;
    const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.value=0;input.dataset.joint=key;input.dataset.axis=axis;input.ariaLabel=label+text;
    const out=document.createElement('output');out.value='0°';
-   input.oninput=()=>{const item=active();if(item.locked)return;item.jointAxes||={};item.jointAxes[key]||=[0,0,0];item.jointAxes[key][axis]=Number(input.value);if(item.boneOverrides)delete item.boneOverrides[key];out.value=input.value+'°';};input.onchange=save;
+   input.oninput=()=>{if(active().locked)return;const item=poseAt(active(),true);item.jointAxes||={};item.jointAxes[key]||=[0,0,0];item.jointAxes[key][axis]=Number(input.value);if(item.boneOverrides)delete item.boneOverrides[key];out.value=input.value+'°';};input.onchange=save;
    row.append(name,input,out);group.append(row);
   }$('joint-controls').append(group);
  }
@@ -1210,13 +1256,24 @@ function initializeEditor(){
    if(e.button!==0)return; e.stopPropagation();e.preventDefault();const item=active();if(item.locked||!item.visual.loaded)return;
    seek(time);transform.detach();orbit.enabled=false;
    const origin=item.visual.endpoints[name].getWorldPosition(new T.Vector3());
-   jointDrag={item,name,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,headAngles:[...(item.jointAxes?.head||[0,0,0])],plane:new T.Plane().setFromNormalAndCoplanarPoint(sceneCamera.getWorldDirection(new T.Vector3()),origin)};b.setPointerCapture(e.pointerId);b.classList.add('dragging');setStatus('正在调整'+label+' · 松开保存，⌘Z 撤销');
+   jointDrag={item,name,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,headAngles:[...(poseAt(item).jointAxes?.head||[0,0,0])],plane:new T.Plane().setFromNormalAndCoplanarPoint(sceneCamera.getWorldDirection(new T.Vector3()),origin)};b.setPointerCapture(e.pointerId);b.classList.add('dragging');setStatus('正在调整'+label+' · 松开保存，⌘Z 撤销');
   };
   const dragMove=e=>{
    if(!jointDrag||jointDrag.name!==name||e.pointerId!==jointDrag.pointerId)return;e.stopPropagation();
-   if(name==='head'){jointDrag.item=get(jointDrag.item.id)||jointDrag.item;const a=jointDrag.headAngles;jointDrag.item.jointAxes||={};jointDrag.item.jointAxes.head=[T.MathUtils.clamp(a[0]+(e.clientY-jointDrag.startY)*.6,-50,55),T.MathUtils.clamp(a[1]+(e.clientX-jointDrag.startX)*.6,-70,70),a[2]];if(jointDrag.item.boneOverrides)delete jointDrag.item.boneOverrides.head;return;}
+   jointDrag.item=get(jointDrag.item.id)||jointDrag.item;
+   const edit=poseAt(jointDrag.item,true);
+   if(name==='head'){
+     const a=jointDrag.headAngles;
+     edit.jointAxes||={};
+     edit.jointAxes.head=[T.MathUtils.clamp(a[0]+(e.clientY-jointDrag.startY)*.6,-50,55),T.MathUtils.clamp(a[1]+(e.clientX-jointDrag.startX)*.6,-70,70),a[2]];
+     if(edit.boneOverrides)delete edit.boneOverrides.head;
+     return;
+   }
    const r=stage.getBoundingClientRect();raycaster.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),sceneCamera);
-   const hit=raycaster.ray.intersectPlane(jointDrag.plane,new T.Vector3());if(hit){jointDrag.item=get(jointDrag.item.id)||jointDrag.item;reachJoint(jointDrag.item,jointDrag.name,hit,endpointChains[jointDrag.name]);}
+   const hit=raycaster.ray.intersectPlane(jointDrag.plane,new T.Vector3());if(hit){
+     edit.boneOverrides||={};
+     reachJoint({visual:jointDrag.item.visual,boneOverrides:edit.boneOverrides},jointDrag.name,hit,endpointChains[jointDrag.name]);
+   }
   };
   window.addEventListener('pointermove',dragMove);
   const finish=e=>{if(!jointDrag||jointDrag.name!==name||e.pointerId!==jointDrag.pointerId)return;e.stopPropagation();jointDrag=null;orbit.enabled=!cameraMode&&!routeDraft;b.classList.remove('dragging');syncPose();save();setStatus(label+'已调整，可继续拖动其他关节。');};window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
@@ -1276,7 +1333,7 @@ function initializeEditor(){
  window.addEventListener('keyup',event=>{if(event.code==='KeyC')holdingC=false;},true);
  window.addEventListener('blur',()=>{holdingC=false;});
  window.addEventListener('keydown',e=>{
-  if($('models-dialog').open||e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
+  if($('record-range').open||$('models-dialog').open||e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
   if(e.code==='KeyC'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)holdingC=true;
   if((e.metaKey||e.ctrlKey||holdingC)&&e.key.toLowerCase()==='z'&&!e.altKey){
     e.preventDefault();
@@ -1387,7 +1444,7 @@ function initWorkspace(){
   }
   const suggestions=$('suggestions');
   suggestions.textContent='本地指令 · 点击填入示例';
-  for(const example of ['搭建办公室，宽20米，深24米，4排','让A用4秒去找B','让A沿粉色路径跑去找B','让B挥手','让A踢腿3秒','俯视图','机位视角','撤销','播放']){
+  for(const example of ['生成白模办公室，宽16米，深24米，4排','开启白模','恢复原色','让A用4秒去找B','让A沿粉色路径跑去找B','让B挥手','让A踢腿3秒','俯视图','机位视角','撤销','播放']){
     const b=document.createElement('button');
     b.type='button';b.textContent=example;
     b.onclick=()=>{$('prompt').value=example;suggestions.hidden=true;$('prompt').focus();};
@@ -1403,7 +1460,7 @@ function initWorkspace(){
       if(playing&&!recorder&&/找|走|跑|靠近|抱|面前|来到/.test(text))seek(time);
     },
     context:()=>({
-      selected:active().name,poses:Object.values(poseNames),
+      selected:active().name,backdrop:data.backdrop?.layout||data.backdrop?.name,clay:!!data.clay,poses:Object.values(poseNames),
       items:data.items.filter(i=>!i.hidden).map(i=>({name:i.name,type:i.type,position:i.pos,held:i.holdAt!=null,locked:i.locked,path:!!i.path.length,pose:i.pose,rotation:i.rotation}))
     })
   });
@@ -1417,7 +1474,9 @@ function initWorkspace(){
 
 function runCommand(text,original=text){
   if(recorder||routeDraft)throw Error('请先结束绘制或录制');
-  if(planScene(text)){$('dialogue').hidden=true;return;}
+  if(/^(?:切换到?|开启|打开|显示|使用)?白模(?:模式)?$/.test(text))return setClay(true);
+  if(/^(?:(?:切换到?|恢复)?(?:原色|彩色)|(?:关闭|退出)白模)(?:模式)?$/.test(text))return setClay(false);
+  if(planScene(text))return;
   if(text==='撤销')return historyStep(-1);
   if(text==='播放')return play();
   if(text==='暂停')return seek(time);
@@ -1498,9 +1557,9 @@ function runCommand(text,original=text){
   }
 }
 
-const {sync:syncBackdrop,load:loadBackdrop}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
+const {sync:syncBackdrop,load:loadBackdrop,generate}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
 const planScene=setupBlender({openPanel:()=>showPanel('backdrop'),notify:setStatus,
-  load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
+  generate:(layout,clay)=>{seek(time);if(clay!=null)data.clay=clay;generate(layout);},load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
 syncBackdrop();
 initializeEditor();initializeIcons();initWorkspace();resizeStage();resizeFilm();lists();draftUi();save();
 transform.detach();stage.classList.add('idle');requestAnimationFrame(frame);

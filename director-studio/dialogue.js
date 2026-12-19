@@ -1,6 +1,6 @@
 import {directorEndpoint} from './ai-config.js?v=star1';
 
-import {catalog,chat} from './xinghe-text.js?v=hold1';
+import {catalog,chat} from './xinghe-text.js?v=clay1';
 export function setupDialogue({execute,context,notify,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');

@@ -1,3 +1,4 @@
+import {buildLayout,templates} from './layout.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
 import * as T from '../../vendor/three/three.module.js';
 
@@ -46,6 +47,7 @@ async function decode(buffer){
 }
 function dispose(group){
   group?.traverse(node=>{
+    if(node.isInstancedMesh)node.dispose();
     node.geometry?.dispose();
     for(const material of [node.material].flat()){
       if(!material)continue;
@@ -61,7 +63,9 @@ export function setupBackdrop({scene,grid,project,save,notify}){
   function display(group,asset){
     if(current){scene.remove(current);dispose(current);}
     current=group;hash=asset?.hash;
-    if(group)scene.add(group);
+    if(group){group.userData.backdrop=true;scene.add(group);}
+    $('download-scene').hidden=!!asset?.layout;
+    if(asset?.layout)for(const field of ['kind','width','depth','rows'])$('build-'+field).value=asset.layout[field];
     grid.visible=!group;
     $('backdrop-name').textContent=asset?.name||'未导入场景';
     $('backdrop-options').hidden=!asset;
@@ -103,6 +107,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     if(token!==revision){dispose(group);throw Error('已切换场景');}
     const previous=$('retain-placement').checked?project().backdrop:null;
     const asset={x:0,y:0,z:0,scale:1,angle:0,...previous,hash:id,name};
+    delete asset.layout;
     project().backdrop=asset;
     display(group,asset);save();notify('已载入 '+name+'，可在场景面板调节位置和比例');
   }
@@ -134,6 +139,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
   async function sync(){
     const token=++revision,asset=project().backdrop;
     if(!asset){display(null);return;}
+    if(asset.layout){display(buildLayout(asset.layout),asset);return;}
     if(current&&asset.hash===hash){
       place(asset);
       for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
@@ -148,5 +154,14 @@ export function setupBackdrop({scene,grid,project,save,notify}){
       display(group,asset);
     }catch(error){if(token===revision)notify(error.message);}
   };
-  return {sync,load};
+  function generate({kind,width,depth,rows}){
+    const layout={kind,width,depth,rows},group=buildLayout(layout);
+    const previous=$('retain-placement').checked?project().backdrop:null;
+    const asset={x:0,y:0,z:0,scale:1,angle:0,...previous,layout,name:templates[kind]};
+    delete asset.hash;
+    revision++;project().backdrop=asset;
+    display(group,asset);save();
+    notify(asset.name+' · '+width+' × '+depth+' 米 · '+rows+' 排，可撤销');
+  }
+  return {sync,load,generate};
 }

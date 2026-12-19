@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const templates = {station:'车站大厅', office:'办公室', palace:'宫殿正厅'};
+import {templates,parseLayout} from './layout.js';
 const fields = ['width','depth','rows'];
 
 function recipe(){
@@ -12,7 +12,7 @@ function recipe(){
   return job;
 }
 
-export function setupBlender({openPanel,notify,load,project,busy}){
+export function setupBlender({openPanel,notify,load,project,busy,generate}){
   let directory, pending;
   function status(message){
     $('link-status').textContent=message;
@@ -108,17 +108,17 @@ export function setupBlender({openPanel,notify,load,project,busy}){
     }catch(error){pending=null;waiting(false);status('发送失败：'+error.message);}
   };
 
+  $('build-local').onclick=()=>{
+    try{generate(recipe());}catch(error){status(error.message);}
+  };
   return text=>{
-    const match=text.match(/^(?:请)?(?:用\s*Blender\s*)?(?:搭建|创建|生成)(?:一个)?(办公室|车站大厅|车站|宫殿正厅|宫殿)(.*)$/i);
-    if(!match)return false;
-    openPanel();
-    $('blender-tools').open=true;
-    $('build-kind').value=match[1].startsWith('车站')?'station':match[1].startsWith('宫殿')?'palace':'office';
-    const parameters=match[2];
-    const values=[parameters.match(/宽\s*(\d+)/),parameters.match(/(?:深|长)\s*(\d+)/),parameters.match(/(\d+)\s*排/)];
-    fields.forEach((key,i)=>{if(values[i])$('build-'+key).value=values[i][1];});
-    recipe();
-    status('请核对搭建参数，'+(directory?'点「发送搭建」':'选择联动文件夹或下载搭建单'));
+    const layout=parseLayout(text,project().backdrop?.layout);
+    if(!layout)return false;
+    for(const key of ['kind',...fields])$('build-'+key).value=layout[key];
+    if(/blender/i.test(text)){
+      openPanel();$('blender-tools').open=true;
+      status('搭建单已准备好，'+(directory?'点「发送搭建」':'请选择联动文件夹或下载搭建单'));
+    }else generate(layout,/白模/.test(text)?true:/彩色|原色/.test(text)?false:undefined);
     return true;
   };
 }
