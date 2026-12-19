@@ -1,7 +1,5 @@
 [data-bank=lighting]{--tint:#ffbf76;--wash:#ffac511c}
 [data-bank=movement]{--tint:#91c9ff;--wash:#65adff20}
-.rail [data-panel=lighting] svg{color:#ffbf76}
-.rail [data-panel=movement] svg{color:#91c9ff}
 @media(max-height:710px){main .rail .icon-button{height:46px;gap:2px}main .rail{gap:3px}}
 #skill-panel{font-size:12px}
 #skill-search{width:100%;padding:9px;background:#121318;border:1px solid #343640;border-radius:8px}
@@ -53,7 +51,7 @@ main .objects:has(#skill-panel:not([hidden])){width:clamp(288px,24vw,364px);padd
 #command .shot-time input{flex:none;width:55px;text-align:center;font-variant-numeric:tabular-nums}
 #stage .floating-tools{bottom:calc(var(--composer,48px) + 30px)}
 #command:has(#skill-menu:not([hidden])){z-index:11}
-@container(max-width:500px){#command #prompt{order:-1;flex-basis:100%}#shot-editor{order:-2}#command button[type=submit]{margin-left:auto}.shot-row{grid-template-columns:1fr}}
+@container(max-width:500px){#command .prompt-wrap{order:-1;flex-basis:100%}#shot-editor{order:-2}#command button[type=submit]{margin-left:auto}.shot-row{grid-template-columns:1fr}}
 
 #edit-plan{color:#91c9ff;margin:6px 0}
 #shot-rows:empty{display:none}
@@ -74,3 +72,29 @@ main .objects:has(#skill-panel:not([hidden])){width:clamp(288px,24vw,364px);padd
 #live-camera:before{content:'●';margin-right:5px;font-size:9px}
 #tracks [data-camera-active] .lane{box-shadow:inset 0 0 0 1px #8edcc55c}
 @media(max-width:900px){#live-camera{max-width:5em}}
+[data-bank=actor]{--tint:#e6aeff;--wash:#d787ff20}
+#mentions{position:fixed;z-index:1000;width:min(310px,96vw);border:1px solid #ffffff24;background:#1b1c23;box-shadow:0 10px 32px #0006;border-radius:14px;padding:7px;color:#bfc1cd}
+#mentions>div:first-child{display:flex;align-items:center;gap:2px;padding:3px 2px 7px;border-bottom:1px solid #ffffff12;margin-bottom:4px}
+#mentions button{border:0;background:transparent;font:inherit;color:inherit;border-radius:7px;flex:1;padding:6px;cursor:pointer}
+#mentions button:hover,#mentions button[aria-selected=true]{background:#ffffff0f}
+#mentions button[aria-pressed=true]{background:#ffa65e20;color:#ffc48f}
+#mention-list{max-height:min(266px,38vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#mentions #mention-list button{display:flex;width:100%;align-items:center;gap:8px;height:38px;color:var(--tint);padding:5px 10px}
+#mentions #mention-list button[aria-selected=true]{background:var(--wash);box-shadow:inset 2px 0 var(--tint)}
+#mention-list small{margin-left:auto;color:#a9abb7;flex:none}
+#mention-list .light-sample{width:27px;border-radius:5px;flex:none}
+#dialogue .camera-chain{flex-basis:100%}
+#dialogue #command .shot-time>input{width:38px}
+#dialogue .shot-time{gap:4px}
+
+.prompt-wrap{flex:1;min-width:60px;position:relative}
+#command .prompt-wrap #prompt{display:block;width:100%;position:relative;caret-color:#fff;overflow-wrap:anywhere}
+.prompt-ink{position:absolute;inset:0;pointer-events:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px;font-family:inherit;font-size:14px;line-height:22px;color:#f1f2f8}
+.prompt-ink span{color:var(--tint);background:var(--wash);border-radius:4px;box-shadow:0 2px var(--wash),0 -2px var(--wash)}
+#command .prompt-wrap #prompt.inked{color:transparent}
+#command #prompt.inked::selection{color:transparent;background:#779fff55}
+@media(forced-colors:active){.prompt-ink{display:none}#command .prompt-wrap #prompt.inked{color:CanvasText}}
+
+#mentions input[type=number]{width:95px;margin:0 7px;padding:6px 8px;border:1px solid #b49bf9;border-radius:7px;background:#11131a;color:#decfff;font-size:15px}
+#mentions input+button{flex:none;margin-left:auto;color:#ffc48f;background:#ffa65e20;padding-inline:16px}
+#command button[type=submit][data-linked]{font-size:13px;width:48px;font-weight:600}

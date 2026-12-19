@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {editShots} from '../director-studio/timeline/shot-edits.js';
+import {parseCameraTags} from '../director-studio/cinematography.js';
+
+const clip=(id,start)=>({kind:'camera',cut:true,id,start,length:2,mode:'push',lighting:'moon',frame:'回头',from:.2,to:.8});
+const cameras=[{id:'a',name:'机位1',type:'camera',clips:[clip('one',0),clip('two',2)]},
+  {id:'b',name:'机位2',type:'camera',clips:[clip('three',5)]}];
+const source={cameraId:'a',id:'two'};
+const text='@角色A @机位1@缓慢推进@3.5s';
+const update=parseCameraTags(text,cameras,[{at:text.indexOf('@机位'),source}]).rows[0];
+const changed=structuredClone(cameras);
+editShots(changed,[update]);
+assert.deepEqual(changed[0].clips.map(c=>[c.id,c.start,c.length]),[['one',0,2],['two',2,3.5]]);
+assert.equal(changed[1].clips[0].start,6.5);
+assert.equal(changed[0].clips[1].from,.2);
+editShots(changed,[{...update,cameraId:'b',movement:'orbit',end:1}]);
+assert.equal(changed[0].clips.length,1);
+assert.deepEqual(changed[1].clips.map(c=>[c.id,c.start,c.mode]),[['two',2,'orbit'],['three',4,'push']]);
+assert.equal(changed[1].clips[0].lighting,'moon');
+assert.equal(changed[1].clips[0].frame,'回头');
+assert.equal(changed[1].clips[0].from,0);
+assert.throws(()=>editShots(changed,[update]),/原片段/);
+assert.throws(()=>editShots(cameras,[update,update]),/同一个片段/);
+cameras[1].locked=true;
+const before=structuredClone(cameras);
+assert.throws(()=>editShots(cameras,[update]),/锁定/);
+assert.deepEqual(cameras,before);
+
+const transfer=structuredClone(before);
+transfer[1].locked=false;
+const move={source,cameraId:'b',transferOnly:true};
+editShots(transfer,[move]);
+assert.deepEqual(transfer[0].clips,[before[0].clips[0]]);
+assert.deepEqual(transfer[1].clips,[before[0].clips[1],before[1].clips[0]]);
+const collision=structuredClone(before);
+collision[1].locked=false;
+collision[1].clips[0].start=3;
+const unchanged=structuredClone(collision);
+assert.throws(()=>editShots(collision,[move]),/重叠/);
+assert.deepEqual(collision,unchanged);

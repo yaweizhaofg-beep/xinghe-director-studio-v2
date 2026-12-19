@@ -37,6 +37,8 @@ for(const id of Object.keys(lights)){light(id);assert.deepEqual(key.position.toA
 light(undefined);assert.deepEqual(key.position,original);
 
 const cameras=[{id:'wide',name:'机位1'},{id:'near',name:'近景 2'}];
+assert.equal(parseCameraTags('@角色A 和 @角色B 看向 @角色C',cameras),null);
+assert.equal(parseCameraTags('@机位1@固定镜头@2s @角色A @角色B @角色C',cameras).rows[0].frame,'@角色A @角色B @角色C');
 const chain=parseCameraTags('@机位1@弧形环绕@5s@机位1@缓慢推进@3s',cameras);
 assert.equal(chain.cameraId,'wide');
 assert.deepEqual(chain.rows.map(r=>[r.movement,r.start,r.end]),[['orbit',0,5],['push',5,8]]);

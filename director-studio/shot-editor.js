@@ -1,5 +1,7 @@
-import {skillGallery} from './ui/skill-gallery.js?v=20261219a';
-import {banks,labels,compilePlan,parseCameraTags,seconds,retime} from './cinematography.js?v=20261219a';
+import {inlinePrompt} from './ui/inline-prompt.js?v=20261219b';
+import {mentions} from './ui/mentions.js?v=20261219b';
+import {skillGallery} from './ui/skill-gallery.js?v=20261219b';
+import {banks,labels,compilePlan,cameraTag,parseCameraTags,seconds,retime} from './cinematography.js?v=20261219b';
 const $=id=>document.getElementById(id);
 function button(text,click,kind){
   const b=document.createElement('button');
@@ -7,7 +9,7 @@ function button(text,click,kind){
   if(kind)b.dataset.bank=kind;
   return b;
 }
-export function highlight(line,text){
+export function highlight(line,text,actors=[]){
   function tag(value,kind){
     const node=document.createElement('span');node.dataset.bank=kind;node.className='shot-tag';node.textContent=value;line.append(node);
   }
@@ -19,13 +21,16 @@ export function highlight(line,text){
       tag('@'+match[1],'camera');tag('@'+match[2],'movement');tag('@'+match[3]+'s','duration');
     }else{
       const kind=Object.keys(banks).find(k=>Object.values(banks[k]).some(([label])=>match[0]==='@'+label));
-      if(kind)tag(match[0],kind);else line.append(match[0]);
+      const actor=actors.find(a=>match[0].startsWith('@'+a.name));
+      if(kind)tag(match[0],kind);
+      else if(actor){tag('@'+actor.name,'actor');line.append(match[0].slice(actor.name.length+1));}
+      else line.append(match[0]);
     }
     offset=match.index+match[0].length;
   }
   line.append(text.slice(offset));
 }
-export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyPlan,notify}){
+export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera,applyPlan,updateShots,notify}){
   const input=$('prompt'),menu=$('skill-menu'),editor=$('shot-editor'),rows=$('shot-rows'),search=$('skill-search');
   const gallery=skillGallery($('skill-options'));
   const blank=()=>({rows:[]});
@@ -40,6 +45,9 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     target=row;hideMenu();showPanel(kind);replaceMove=kind==='movement'&&row!==draft;scope();
   }
   function scope(){
+    if(target===draft&&!draft.rows.length){
+      $('skill-scope').textContent='点击插入到输入框光标处';return;
+    }
     if(nextMove()){
       const start=draft.rows.at(-1)?.end||0;
       $('skill-scope').textContent='悬停预览 · 从 '+start+' 秒接入下一段';
@@ -54,6 +62,11 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     for(const [id,[name,description]] of Object.entries(banks[bank])){
       if(!(name+description+id).toLowerCase().includes(search.value.trim().toLowerCase().replace('伦伯朗','伦勃朗')))continue;
       const b=button(name,()=>{
+        if(target===draft&&!draft.rows.length){
+          insertInline(bank,name);
+          if(matchMedia('(max-width:1120px)').matches)showPanel(null);
+          input.focus();return;
+        }
         if(bank==='movement'){
           if(nextMove())target=appendRow();
           if(target.movement!==id){delete target.from;delete target.to;}
@@ -136,6 +149,74 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     });
     if(banks[bank])scope();
   }
+  function insertInline(kind,name,step){
+    const defaults='@固定镜头@5s';
+    const prefix=kind==='movement'&&!step?'@'+camera().name:'';
+    const suffix=kind==='camera'?defaults:kind==='movement'?'@5s':' ';
+    const start=input.selectionStart-(step?.suffix?.length||0);
+    input.setRangeText(prefix+'@'+name+suffix,start,input.selectionEnd,'end');
+    paint();
+    if(kind==='camera'||kind==='movement'){
+      return {input,kind:kind==='camera'?'movement':'duration',title:name,suffix};
+    }
+  }
+  const fields=new WeakMap();
+  const {bind,edit}=mentions({actors,cameras,banks,pick(el,{kind,id,name},step){
+    hideMenu();
+    if(el===input&&!draft.rows.length)return insertInline(kind,name,step);
+    const local=fields.get(el),pos=el.selectionStart;
+    let row=step?.row||local?.row||draft;
+    if(kind==='camera'){
+      if(row===draft)row=appendRow();
+      row.cameraId=id;
+      row.movement||='fixed';
+    }else if(kind==='duration'){
+      retime(draft.rows,draft.rows.indexOf(row),id);
+    }else{
+      if(kind==='movement'){
+        if(row===draft)row=appendRow();
+        if(row.movement!==id){delete row.from;delete row.to;}
+      }
+      row[kind]=id;
+    }
+    render();
+    const line=rows.children[draft.rows.indexOf(row)];
+    const dest=local?line.children[local.key==='frame'?1:2]:input;
+    dest.focus();dest.setSelectionRange(pos,pos);
+    line?.scrollIntoView({block:'nearest'});
+    if(kind==='camera'||kind==='movement'){
+      return {input:dest,row,kind:kind==='camera'?'movement':'duration',
+        title:kind==='camera'?cameras().find(c=>c.id===id).name:banks.movement[id][0]};
+    }
+  }});
+  // Anchor each dragged clip to its first @, independently of its editable label.
+  const send=$('command').querySelector('[type=submit]');
+  function syncSend(){
+    const linked=links.length||draft.rows.some(row=>row.source);
+    send.title=linked?'发送并更新原片段（Enter）':'发送（Enter）';
+    send.textContent=linked?'同步':'↑';
+    send.toggleAttribute('data-linked',!!linked);
+  }
+  const repaint=inlinePrompt(input,{actors,cameras,banks,edit:(el,kind,start,end)=>edit(el,kind,start,end,paint)});
+  let previous=input.value,links=[],before;
+  input.addEventListener('beforeinput',()=>{before=input.selectionStart;});
+  function paint(){
+    const text=input.value;
+    if(text!==previous&&links.length){
+      let left=0,right=0;
+      while(left<(before??Infinity)&&left<text.length&&previous[left]===text[left])left++;
+      while(right<Math.min(previous.length,text.length)-left&&previous.at(-1-right)===text.at(-1-right))right++;
+      links=links.filter(link=>{
+        if(link.at<left)return true;
+        if(link.at<previous.length-right)return false;
+        link.at+=text.length-previous.length;
+        return true;
+      });
+    }
+    before=undefined;previous=text;repaint();syncSend();
+  }
+  input.addEventListener('input',paint,true);
+  bind(input);
   function field(row,key,label,placeholder){
     const el=document.createElement('input');
     el.setAttribute('aria-label',label);el.placeholder=placeholder;
@@ -144,9 +225,11 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     el.onfocus=()=>{target=row;replaceMove=false;if(banks[bank])drawOptions();};
     el.oninput=()=>{row[key]=el.value;if(banks[bank])scope();};
     if(el.type==='number')el.onchange=syncTimes;
+    else{fields.set(el,{row,key});bind(el);}
     return el;
   }
   function render(){
+    syncSend();
     editor.hidden=!(draft.lighting||draft.movement||draft.rows.length);
     const global=$('global-tags');
     global.replaceChildren('整段');tags(global,draft);
@@ -174,8 +257,8 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
   }
   function restore(snapshot){
     if((input.value||!editor.hidden)&&!confirm('用这份分镜替换当前草稿？'))return false;
-    draft=structuredClone(snapshot);target=draft;input.value=draft.intro;
-    render();input.focus();if(!$('dialogue').hidden)$('chat-close').click();
+    links=[];draft=structuredClone(snapshot);target=draft;input.value=draft.intro;paint();
+    render();input.focus();
     return true;
   }
   function appendRow(){
@@ -183,8 +266,34 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     const row={cameraId:draft.rows.at(-1)?.cameraId??camera().id,start,end:seconds(start+5)};
     draft.rows.push(row);return row;
   }
+  function insertShot({cameraId,mode,length,id}){
+    const source={cameraId,id};
+    const same=entry=>entry.source?.id===id&&entry.source.cameraId===cameraId;
+    if(links.some(same)||draft.rows.some(same))return notify('该片段已在草稿中，请直接点标签修改。');
+    const owner=cameras().find(c=>c.id===cameraId);
+    if(!owner)return notify('机位已移除，请重新选择。');
+    hideMenu();$('suggestions').hidden=true;
+    if(draft.rows.length){
+      target=appendRow();
+      Object.assign(target,{source,cameraId,movement:mode,end:seconds(target.start+length)});
+      render();rows.lastChild.children[1].focus();
+      return;
+    }
+    const gap=input.value&&!/\s$/.test(input.value)?' ':'';
+    const end=input.value.length;
+    input.setRangeText(gap+cameraTag(owner.name,mode,length)+' ',end,end,'end');
+    paint();links.push({at:end+gap.length,source});syncSend();
+    input.focus();input.scrollTop=input.scrollHeight;
+  }
   function addRow(){
-    hideMenu();target=appendRow();render();rows.lastChild.children[1].focus();
+    hideMenu();
+    if(!draft.rows.length){
+      try{
+        const typed=parseLinkedTags();
+        if(typed){links=[];Object.assign(draft,typed);input.value=typed.intro;paint();}
+      }catch(error){return notify(error.message);}
+    }
+    target=appendRow();render();rows.lastChild.children[1].focus();
   }
   $('new-range').onclick=$('shot-add').onclick=addRow;
   $('move-camera').onclick=$('shot-camera').onclick=()=>{hideMenu();moveCamera(target.cameraId??draft.rows[0]?.cameraId);};
@@ -215,17 +324,28 @@ export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyP
     });
     bar.append(copy,edit,preview);log.append(bar);log.scrollTop=log.scrollHeight;
   }
-  return {panel,output,restore,
+  function parseLinkedTags(){
+    const typed=parseCameraTags(input.value,cameras(),links);
+    if(links.length&&(typed?.rows.filter(row=>row.source).length||0)!==links.length)
+      throw Error('引用的分镜不完整，请补全机位、运镜和时长，或删除整组后重新拖入。');
+    return typed;
+  }
+  return {panel,output,restore,actors,paint,insertShot,updateShots,
+    fillExample(text){
+      // An example replaces the whole prompt, even if it starts with the same camera.
+      links=[];input.value=text;paint();input.focus();
+    },
     refreshCameras(){
+      paint();
       rows.querySelectorAll('.camera-chip').forEach((chip,i)=>chip.replaceWith(cameraChip(draft.rows[i],i)));
     },
     read(){
       hideMenu();draft.intro=input.value;
-      const typed=parseCameraTags(input.value,cameras());
+      const typed=parseLinkedTags();
       if(typed&&draft.rows.length)throw Error('已有运镜分段，请直接编辑标签，或删除分段后输入整组指令。');
       const data=typed?{...draft,...typed}:draft;
-      return {plan:compilePlan(data,camera(data.rows[0]?.cameraId),camera),snapshot:structuredClone(data)};
+      return {plan:compilePlan(data,camera(data.rows[0]?.cameraId),camera),snapshot:structuredClone(draft)};
     },
-    reset(){draft=blank();target=draft;render();if(banks[bank])drawOptions();},
+    reset(){links=[];draft=blank();target=draft;render();if(banks[bank])drawOptions();},
   };
 }

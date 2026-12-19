@@ -2,7 +2,7 @@ import {createDemo} from '../scene/move-demo.js?v=20261219a';
 
 // Explicit atlas positions keep search, reordering and filtering independent of the art.
 const portraits=['rembrandt','window','rim','golden','moon','neon','low','high','top','silhouette','three','beauty'];
-function portrait(id){
+export function portrait(id){
   const i=portraits.indexOf(id),image=document.createElement('span');
   image.className='light-sample';
   image.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*50)+'%';

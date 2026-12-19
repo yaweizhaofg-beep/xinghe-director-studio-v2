@@ -73,7 +73,7 @@ export function compilePlan(draft,camera,resolveCamera){
       if(!snapshot)throw Error('第 '+(i+1)+' 段的机位已移除，请重新选择。');
       used.set(cameraId,snapshot);
     }
-    return {cameraId,start,end,frame,detail,lighting,movement,from:row.from,to:row.to};
+    return {cameraId,start,end,frame,detail,lighting,movement,source:row.source,from:row.from,to:row.to};
   });
   const cameras=[...used.values()];
   const lines=['分镜方案 · '+cameras.map(c=>{
@@ -106,10 +106,12 @@ export function retime(rows,index,length){
   }
 }
 
-export function parseCameraTags(text,cameras){
+export function parseCameraTags(text,cameras,links=[]){
+  const incomplete=value=>Array.from(value.matchAll(/@([^@\n]+)@([^@\n]+)@/g)).some(([,name,mode])=>
+    cameras.some(c=>c.name===name.trim())&&Object.values(moves).some(([label])=>label===mode.trim()));
   const matches=[...text.matchAll(/@([^@\n]+?)\s*@([^@\n]+?)\s*@([+-]?\d+(?:\.\d+)?)\s*(?:s|秒)/gi)];
   if(!matches.length){
-    if(/@[^@\n]+@[^@\n]+@/.test(text))throw Error('请按 @机位1@弧形环绕@5s 填写，时长需要带单位。');
+    if(incomplete(text))throw Error('请按 @机位1@弧形环绕@5s 填写，时长需要带单位。');
     return null;
   }
   let cursor=0;
@@ -124,9 +126,10 @@ export function parseCameraTags(text,cameras){
     if(!movement)throw Error('未找到运镜「'+mode+'」，请从运镜库选择。');
     if(!Number.isFinite(length)||length<.2)throw Error('第 '+(i+1)+' 段运镜时长至少 0.2 秒。');
     const frame=text.slice(m.index+m[0].length,matches[i+1]?.index).replace(/^[，,；;：:\s→]+|[，,；;\s→]+$/g,'');
-    if(/@[^@\n]+@[^@\n]+@/.test(frame))throw Error('请检查下一段运镜时长。');
+    if(incomplete(frame))throw Error('请检查下一段运镜时长。');
     const start=cursor;cursor=seconds(cursor+length);
-    return {cameraId,start,end:cursor,movement,frame:i<matches.length-1?frame.replace(/[，,；;\s]*(?:接着|然后|再切到|切到)$/,''):frame};
+    const source=links.find(link=>link.at===m.index)?.source;
+    return {source,cameraId,start,end:cursor,movement,frame:i<matches.length-1?frame.replace(/[，,；;\s]*(?:接着|然后|再切到|切到)$/,''):frame};
   });
   return {cameraId:rows[0].cameraId,rows,intro:text.slice(0,matches[0].index).trim()};
 }

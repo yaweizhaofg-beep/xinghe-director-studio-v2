@@ -1,17 +1,24 @@
-import {highlight} from './shot-editor.js?v=20261219a';
+import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
 
 import {catalog,chat} from './xinghe-text.js?v=20261219a';
 export function setupDialogue({execute,context,notify,editor,preparePanel,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
-  const history=[],status=$('ai-status'),send=$('command').querySelector('[type=submit]');
+  const form=$('command'),home=document.createComment('stage composer');
+  form.before(home);
+  const history=[],status=$('ai-status'),send=form.querySelector('[type=submit]');
   let pending=false,version=0;
   function close(){
+    if(panel.hidden)return;
+    home.after(form);
     panel.hidden=true;toggle.ariaExpanded='false';toggle.title='展开 AI 对话';
   }
   function show(){
-    if(panel.hidden)preparePanel();
+    if(panel.hidden){
+      preparePanel();
+      status.before(form);
+    }
     panel.hidden=false;toggle.ariaExpanded='true';toggle.title='收起 AI 对话';
     toggle.removeAttribute('data-unread');
     log.scrollTop=log.scrollHeight;
@@ -28,7 +35,7 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     stamp.textContent=now.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
     meta.append(({user:'你',assistant:'AI 导演',system:'导演台'})[role],stamp);
     const line=document.createElement('p');
-    highlight(line,text);
+    highlight(line,text,editor.actors());
     turn.append(meta,line);log.append(turn);received();
     if(remember)history.push({role,content:text});
     if(history.length>6)history.shift();
@@ -56,9 +63,7 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     $('auto-line').hidden=!enabled;
     $('model-open').textContent=enabled?selected.model:'选模型';
     $('model-open').title=enabled?selected.route+' / '+selected.model:'选择星核文本模型';
-    $('configure-ai').textContent=enabled?selected.model+' · 设置':'选择模型';
     status.textContent=enabled?'发送时将提交场景摘要和近期对话，按星核积分计费。':'选择模型后可与 AI 导演对话。分镜编排和预演可直接使用。';
-    input.placeholder='描述画面、人物动作，或点 ＋ 添加运镜';
     if(log.childElementCount)message('system',enabled?'已启用 '+selected.model+'，新对话从这里开始。':'已断开模型连接。',false);
   }
   async function service(payload){
@@ -113,7 +118,7 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     $('key-line').hidden=true;
     $('models-info').textContent='统一服务端提供星核文本模型，无需个人密钥。';
   }
-  $('configure-ai').onclick=$('model-open').onclick=open;
+  $('model-open').onclick=open;
   $('models-close').onclick=()=>modal.close();
   modal.onclose=()=>{revision++;key.value='';refresh.disabled=false;};
   save.onclick=()=>{
@@ -133,7 +138,10 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     const {key,route,model}=selected;
     return shared?service({...payload,route,model}):chat({key,route,model},payload);
   }
-  toggle.onclick=()=>panel.hidden?show():close();
+  toggle.onclick=()=>{
+    if(!panel.hidden)return close();
+    show();input.focus({preventScroll:true});
+  };
   $('chat-close').onclick=close;
   $('chat-clear').onclick=()=>{version++;history.length=0;log.replaceChildren();};
   $('command').onsubmit=async event=>{
@@ -146,6 +154,15 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     const text=plan?.text||input.value.trim();
     if(!text)return;
     show();
+    if(plan?.shots.some(s=>s.source)){
+      let summary;
+      try{summary=editor.updateShots(plan.shots);}
+      catch(error){message('system',error.message,false);return;}
+      message('user',input.value.trim()||text,false);
+      input.value='';editor.paint();editor.reset();
+      message('system','已同步时间轴\n'+summary,false);
+      input.focus({preventScroll:true});return;
+    }
     if(!selected&&!plan){
       message('system','消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
       return;
@@ -154,7 +171,7 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     if(selected)pauseForDirection(text);
     const payload={text,history:history.slice(),scene:context()};
     const check=version;
-    message('user',text,!!selected);input.value='';input.blur();
+    message('user',text,!!selected);input.value='';editor.paint();input.focus({preventScroll:true});
     if(plan){
       editor.reset();editor.output(log,plan,snapshot);
       if(!selected){
@@ -192,7 +209,7 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
       if(check!==version)return;
       const reason=error.name==='TimeoutError'?'请求超时，可能已计费，请先核对星核任务记录':error instanceof TypeError||error instanceof SyntaxError?'服务未返回有效指令，请检查连接后重试':error.message;
       waiting.remove();message('system',reason,false);
-      if(!plan&&!input.value)input.value=text;
+      if(!plan&&!input.value){input.value=text;editor.paint();}
     }finally{
       waiting.remove();pending=false;send.disabled=false;
     }
