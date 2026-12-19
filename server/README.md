@@ -11,7 +11,7 @@
 - [worker.mjs](worker.mjs) 是可选的 Cloudflare Workers 参考实现。按实际网页来源设置 wrangler.toml 的 SITE_ORIGIN 和 ALLOWED_MODELS 数组，每项格式为 `线路ID/模型ID`。空数组不授权任何模型。进入 server 目录后用 `npx wrangler secret put MODEL_KEY` 安全写入员工 Key，用 `npx wrangler deploy` 部署。其他后端可复用 [xinghe-text.js](../director-studio/xinghe-text.js)。
 - 共享 Key 会消耗统一账户积分。示例只有来源检查、模型白名单和按 IP 限流，不能代替身份验证。正式开放前在业务网关增加用户鉴权、配额和总预算，限制直接访问 Worker。禁止记录请求密钥和完整对话。
 - 只调用 routes、线路 models 和非流式 chat/completions。每次新提交生成独立 Idempotency-Key，失败不自动重试。超时后先核对平台任务记录再发送。浏览器能读取 X-Text-Task-Id 时会在对话栏显示。
-- 切换模式或保存模型会清空对话，避免把旧历史带到另一个模型。模型不支持的指令会提示错误，不会执行模型返回的代码。
+- 保存或清除模型配置后，右侧栏保留本页显示的记录，下一次请求不再带上之前的对话。模型不支持的指令会提示错误，不会执行模型返回的代码。
 
 ## 验证
 

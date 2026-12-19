@@ -1,4 +1,5 @@
-import {banks,labels,compilePlan} from './cinematography.js';
+import {skillGallery} from './ui/skill-gallery.js?v=20261219a';
+import {banks,labels,compilePlan,parseCameraTags,seconds,retime} from './cinematography.js?v=20261219a';
 const $=id=>document.getElementById(id);
 function button(text,click,kind){
   const b=document.createElement('button');
@@ -7,82 +8,165 @@ function button(text,click,kind){
   return b;
 }
 export function highlight(line,text){
-  const parts=text.split(/(@[^\s，。；、：]+)/g);
-  for(const part of parts){
-    const kind=part.startsWith('@')&&Object.keys(banks).find(k=>Object.values(banks[k]).some(([label])=>part==='@'+label));
-    if(!kind){line.append(part);continue;}
-    const tag=document.createElement('span');tag.dataset.bank=kind;tag.className='shot-tag';tag.textContent=part;line.append(tag);
+  function tag(value,kind){
+    const node=document.createElement('span');node.dataset.bank=kind;node.className='shot-tag';node.textContent=value;line.append(node);
   }
+  const pattern=/@([^@\n]+?)@([^@\n]+?)@(\d+(?:\.\d+)?)s|@[^@\s，。；、：]+/g;
+  let offset=0;
+  for(const match of text.matchAll(pattern)){
+    line.append(text.slice(offset,match.index));
+    if(match[1]){
+      tag('@'+match[1],'camera');tag('@'+match[2],'movement');tag('@'+match[3]+'s','duration');
+    }else{
+      const kind=Object.keys(banks).find(k=>Object.values(banks[k]).some(([label])=>match[0]==='@'+label));
+      if(kind)tag(match[0],kind);else line.append(match[0]);
+    }
+    offset=match.index+match[0].length;
+  }
+  line.append(text.slice(offset));
 }
-export function shotEditor({showPanel,camera,moveCamera,applyPlan,notify}){
+export function shotEditor({showPanel,camera,cameras,addCamera,moveCamera,applyPlan,notify}){
   const input=$('prompt'),menu=$('skill-menu'),editor=$('shot-editor'),rows=$('shot-rows'),search=$('skill-search');
+  const gallery=skillGallery($('skill-options'));
   const blank=()=>({rows:[]});
-  let draft=blank(),target=draft,bank;
+  let draft=blank(),target=draft,bank,replaceMove=false;
+  function nextMove(){
+    return bank==='movement'&&!replaceMove&&(target===draft||target.movement);
+  }
   function hideMenu(){
     menu.hidden=true;$('skill-add').ariaExpanded='false';
   }
   function open(kind,row){
-    target=row;hideMenu();showPanel(kind);
+    target=row;hideMenu();showPanel(kind);replaceMove=kind==='movement'&&row!==draft;scope();
+  }
+  function scope(){
+    if(nextMove()){
+      const start=draft.rows.at(-1)?.end||0;
+      $('skill-scope').textContent='悬停预览 · 从 '+start+' 秒接入下一段';
+      return;
+    }
+    const n=draft.rows.indexOf(target);
+    $('skill-scope').textContent=n<0?(bank==='lighting'?'同一人物对比 · 点击 @ 到整段':'悬停预览 · 点击 @ 到整段'):'引用到第 '+(n+1)+' 段 · '+target.start+'–'+target.end+' 秒';
   }
   function drawOptions(){
     const box=$('skill-options');
-    box.replaceChildren();
-    const n=draft.rows.indexOf(target);
-    $('skill-scope').textContent=n<0?'点击引用到整段 · 分段可单独替换':'引用到第 '+(n+1)+' 段 · '+target.start+'–'+target.end+' 秒';
+    gallery.stop();box.replaceChildren();scope();
     for(const [id,[name,description]] of Object.entries(banks[bank])){
       if(!(name+description+id).toLowerCase().includes(search.value.trim().toLowerCase().replace('伦伯朗','伦勃朗')))continue;
       const b=button(name,()=>{
+        if(bank==='movement'){
+          if(nextMove())target=appendRow();
+          if(target.movement!==id){delete target.from;delete target.to;}
+          replaceMove=false;
+        }
         target[bank]=id;render();drawOptions();
         if(matchMedia('(max-width:1120px)').matches)showPanel(null);
         if(target===draft)input.focus();
         else rows.children[draft.rows.indexOf(target)]?.scrollIntoView({block:'nearest'});
       },bank);
       b.ariaPressed=String(target[bank]===id);
-      const desc=document.createElement('small');desc.textContent=description;b.append(desc);box.append(b);
+      gallery.decorate(b,bank,id,name,description);box.append(b);
     }
     if(!box.childElementCount)box.textContent='没有匹配的预设';
   }
   function panel(kind){
-    bank=kind;
+    gallery.stop();bank=kind;replaceMove=false;
     $('skill-panel').hidden=!banks[kind];
     if(!banks[kind])return;
+    if($('stage').classList.contains('filming'))$('director').click();
     search.value='';search.placeholder='搜索'+labels[kind];drawOptions();
   }
   search.oninput=drawOptions;
-  function tags(box,row){
-    for(const [kind,items] of Object.entries(banks)){
-      const preset=items[row[kind]];
-      const group=document.createElement('span');group.className='shot-tag';group.dataset.bank=kind;
-      const pick=button(preset?'@'+preset[0]:'＋'+labels[kind],()=>open(kind,row));
-      pick.title=preset?preset[1]+' · 点击替换':'为'+(row===draft?'整段':'本段')+'添加'+labels[kind];
-      group.append(pick);
-      if(preset){
-        const remove=button('×',()=>{delete row[kind];render();if(banks[bank])drawOptions();});
-        remove.setAttribute('aria-label','移除'+preset[0]);group.append(remove);
-      }else group.classList.add('empty');
-      box.append(group);
-    }
+  function tags(box,row,kind='lighting'){
+    const items=banks[kind];
+    const preset=items[row[kind]];
+    const group=document.createElement('span');group.className='shot-tag';group.dataset.bank=kind;
+    const pick=button(preset?'@'+preset[0]:'＋'+labels[kind],()=>open(kind,row));
+    pick.title=preset?preset[1]+' · 点击替换':'为'+(row===draft?'整段':'本段')+'添加'+labels[kind];
+    group.append(pick);
+    if(preset&&kind==='lighting'){
+      const remove=button('×',()=>{delete row[kind];render();if(banks[bank])drawOptions();});
+      remove.setAttribute('aria-label','移除'+preset[0]);group.append(remove);
+    }else if(!preset)group.classList.add('empty');
+    box.append(group);
+  }
+  function cameraChip(row,index){
+    const group=document.createElement('label');group.className='shot-tag camera-chip';group.dataset.bank='camera';
+    const select=document.createElement('select');select.setAttribute('aria-label','第'+(index+1)+'段机位');
+    const options=cameras(),current=options.find(c=>c.id===row.cameraId);
+    const label=document.createElement('span');label.textContent='@'+(current?.name||'选择机位');group.append(label);
+    for(const c of options)select.add(new Option(c.name,c.id));
+    select.add(new Option('＋ 取当前视角新建机位',''));
+    select.value=row.cameraId;
+    select.onchange=()=>{
+      row.cameraId=select.value||addCamera();target=row;
+      render();rows.children[index]?.scrollIntoView({block:'nearest'});
+      if(banks[bank])scope();
+    };
+    group.title='仅切换这一段的机位';group.append(select);return group;
+  }
+  function durationChip(row,index){
+    const group=document.createElement('span');group.className='shot-tag';group.dataset.bank='duration';
+    const edit=document.createElement('input');edit.type='number';edit.min='.2';edit.step='any';edit.hidden=true;
+    edit.setAttribute('aria-label','第'+(index+1)+'段时长（秒）');
+    const label=button('@'+seconds(row.end-row.start)+'s',()=>{
+      edit.value=seconds(row.end-row.start);label.hidden=true;edit.hidden=false;edit.focus();edit.select();
+    });
+    label.title='修改时长，后续片段自动顺延';
+    edit.onkeydown=e=>{
+      if(e.key==='Enter'||e.key==='Escape'){
+        e.preventDefault();e.stopPropagation();
+        if(e.key==='Escape')edit.value=seconds(row.end-row.start);
+        edit.blur();
+      }
+    };
+    edit.onblur=()=>{
+      edit.hidden=true;label.hidden=false;
+      try{retime(draft.rows,index,edit.valueAsNumber);}catch(error){notify(error.message);}
+      syncTimes();
+    };
+    group.append(label,edit);return group;
+  }
+  function syncTimes(){
+    draft.rows.forEach((row,i)=>{
+      const line=rows.children[i];
+      line.querySelector('[aria-label="开始秒数"]').value=row.start;
+      line.querySelector('[aria-label="结束秒数"]').value=row.end;
+      line.querySelector('[data-bank=duration] button').textContent='@'+seconds(row.end-row.start)+'s';
+    });
+    if(banks[bank])scope();
   }
   function field(row,key,label,placeholder){
     const el=document.createElement('input');
     el.setAttribute('aria-label',label);el.placeholder=placeholder;
     if(key==='start'||key==='end'){el.type='number';el.min='0';el.step='any';}
     el.value=row[key]??'';
-    el.onfocus=()=>{target=row;if(banks[bank])drawOptions();};
-    el.oninput=()=>{row[key]=el.value;if(banks[bank])drawOptions();};
+    el.onfocus=()=>{target=row;replaceMove=false;if(banks[bank])drawOptions();};
+    el.oninput=()=>{row[key]=el.value;if(banks[bank])scope();};
+    if(el.type==='number')el.onchange=syncTimes;
     return el;
   }
   function render(){
     editor.hidden=!(draft.lighting||draft.movement||draft.rows.length);
     const global=$('global-tags');
     global.replaceChildren('整段');tags(global,draft);
+    if(!draft.rows.length)tags(global,draft,'movement');
     rows.replaceChildren();
     draft.rows.forEach((row,i)=>{
       const line=document.createElement('div');line.className='shot-row';
       const top=document.createElement('div');top.className='shot-time';
       top.append(field(row,'start','开始秒数','0'),'–',field(row,'end','结束秒数','3'),'秒');
-      tags(top,row);
-      const remove=button('×',()=>{draft.rows.splice(i,1);target=draft;render();if(banks[bank])drawOptions();});
+      const chain=document.createElement('span');chain.className='camera-chain';
+      chain.append(cameraChip(row,i));tags(chain,row,'movement');chain.append(durationChip(row,i));
+      top.prepend(chain);tags(top,row);
+      const remove=button('×',()=>{
+        const gap=row.end-row.start;
+        draft.rows.splice(i,1);
+        if(gap>0)for(const next of draft.rows.slice(i)){
+          next.start=seconds(next.start-gap);next.end=seconds(next.end-gap);
+        }
+        target=draft;replaceMove=false;render();if(banks[bank])drawOptions();
+      });
       remove.setAttribute('aria-label','删除第'+(i+1)+'段');top.append(remove);
       line.append(top,field(row,'frame','分段画面','画面 · 人物回头看向窗外'),field(row,'detail','分段运镜','运镜 · 缓慢推进，最后停半秒'));
       rows.append(line);
@@ -91,26 +175,28 @@ export function shotEditor({showPanel,camera,moveCamera,applyPlan,notify}){
   function restore(snapshot){
     if((input.value||!editor.hidden)&&!confirm('用这份分镜替换当前草稿？'))return false;
     draft=structuredClone(snapshot);target=draft;input.value=draft.intro;
-    render();input.focus();$('dialogue').hidden=true;
+    render();input.focus();if(!$('dialogue').hidden)$('chat-close').click();
     return true;
   }
-  function addRow(){
-    hideMenu();
+  function appendRow(){
     const start=Number(draft.rows.at(-1)?.end)||0;
-    target={start,end:+(start+3).toFixed(3)};
-    draft.rows.push(target);render();rows.lastChild.children[1].focus();
+    const row={cameraId:draft.rows.at(-1)?.cameraId??camera().id,start,end:seconds(start+5)};
+    draft.rows.push(row);return row;
+  }
+  function addRow(){
+    hideMenu();target=appendRow();render();rows.lastChild.children[1].focus();
   }
   $('new-range').onclick=$('shot-add').onclick=addRow;
-  $('move-camera').onclick=$('shot-camera').onclick=()=>{hideMenu();moveCamera();};
+  $('move-camera').onclick=$('shot-camera').onclick=()=>{hideMenu();moveCamera(target.cameraId??draft.rows[0]?.cameraId);};
   $('skill-add').onclick=()=>{
     $('suggestions').hidden=true;menu.hidden=!menu.hidden;$('skill-add').ariaExpanded=String(!menu.hidden);
   };
-  for(const b of menu.querySelectorAll('[data-bank]'))b.onclick=()=>open(b.dataset.bank,target);
+  for(const b of menu.querySelectorAll('[data-bank]'))b.onclick=()=>open(b.dataset.bank,b.dataset.bank==='movement'&&target.movement?draft:target);
   document.addEventListener('pointerdown',e=>{
     if(!e.target.closest('#skill-menu,#skill-add'))hideMenu();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu();});
-  input.onfocus=()=>{target=draft;if(banks[bank])drawOptions();};
+  input.onfocus=()=>{target=draft;replaceMove=false;if(banks[bank])drawOptions();};
   input.onkeydown=e=>{
     if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();$('command').requestSubmit();}
   };
@@ -124,15 +210,21 @@ export function shotEditor({showPanel,camera,moveCamera,applyPlan,notify}){
       catch{window.prompt('复制分镜提示词',plan.text);}
     });
     const edit=button('重新编辑',()=>restore(snapshot));
-    const preview=button('新建机位预演',()=>{
+    const preview=button(plan.cameras.length>1?'写入多机位并预演':'写入'+plan.camera.name+'并预演',()=>{
       try{applyPlan(plan);}catch(e){notify(e.message);}
     });
     bar.append(copy,edit,preview);log.append(bar);log.scrollTop=log.scrollHeight;
   }
   return {panel,output,restore,
+    refreshCameras(){
+      rows.querySelectorAll('.camera-chip').forEach((chip,i)=>chip.replaceWith(cameraChip(draft.rows[i],i)));
+    },
     read(){
       hideMenu();draft.intro=input.value;
-      return {plan:compilePlan(draft,camera()),snapshot:structuredClone(draft)};
+      const typed=parseCameraTags(input.value,cameras());
+      if(typed&&draft.rows.length)throw Error('已有运镜分段，请直接编辑标签，或删除分段后输入整组指令。');
+      const data=typed?{...draft,...typed}:draft;
+      return {plan:compilePlan(data,camera(data.rows[0]?.cameraId),camera),snapshot:structuredClone(data)};
     },
     reset(){draft=blank();target=draft;render();if(banks[bank])drawOptions();},
   };

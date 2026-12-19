@@ -16,3 +16,24 @@ export function routePhase(item,time) {
 export function liveClip(item,time) {
   return item.clips?.find(c=>time>=c.start && time<c.start+c.length);
 }
+
+// Resolve the cut from absolute time. Seeking backwards and rendering the final
+// frame must give the same camera as uninterrupted playback.
+export function programCamera(items,time){
+  let best,latest=-Infinity;
+  for(const item of items){
+    if(item.type!=='camera'||item.hidden)continue;
+    for(const clip of item.clips||[]){
+      if(clip.kind!=='camera'||!clip.cut||clip.start>time+1e-8||clip.start<=latest)continue;
+      best=item;latest=clip.start;
+    }
+  }
+  return best;
+}
+
+export function cameraSequence(items,owner){
+  const linked=owner.clips?.some(c=>c.cut);
+  return items.flatMap(item=>item.type==='camera'?(item.clips||[])
+    .filter(c=>c.kind==='camera'&&(linked?c.cut:item===owner))
+    .map(clip=>({item,clip})):[]).sort((a,b)=>a.clip.start-b.clip.start);
+}

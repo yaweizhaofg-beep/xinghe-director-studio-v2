@@ -1,10 +1,10 @@
 # 技术交接 · 3D 导演台 Demo
 
-本仓库是交互验证原型。交接基线是与本机一致的八种骨骼 GLB 人物。运行时不需要账号、服务端、外部模型地址或构建步骤。
+本仓库是交互验证原型。交接基线是与本机一致的八种骨骼 GLB 人物。场景编辑和分镜预演可直接用静态页面运行。AI 对话需要配置文本模型，接入方式见 [服务说明](../server/README.md)。
 
 ## 启动和发布
 
-在仓库根目录运行 `python3 -m http.server 8000`，访问 [编辑器](http://localhost:8000/director-studio/) 或 [使用说明](http://localhost:8000/guide/)。必须从根目录服务，因为编辑器跨目录引用 Three.js 和道具。GitHub Pages 从 main 分支根目录发布；修改入口脚本后注意 HTML 和模块 URL 的缓存版本。
+在仓库根目录运行 `python3 -m http.server 8000`，访问 [编辑器](http://localhost:8000/) 或 [使用说明](http://localhost:8000/guide/)。必须从根目录服务，因为编辑器跨目录引用 Three.js 和道具。GitHub Pages 从 main 分支根目录发布；修改入口脚本后注意 HTML 和模块 URL 的缓存版本。
 
 ## 从哪里读代码
 
@@ -13,7 +13,10 @@
 | index.html、director-studio/ui/ | DOM 控件、布局、主题和本地图标 |
 | director-studio/studio.js | 交互入口。mount 创建场景对象，updateScene 按时间求姿势与机位，frame 渲染导演和拍摄视角；tracks 绘制轨道，restore 导入工程 |
 | director-studio/scene/scene.js、director-studio/models/ | 三维场景、角色骨骼、姿势预设与路径采样；人物从同站 GLB 加载 |
-| director-studio/timeline/sequence.js | 片段区间与源动作进度映射；分割保留原动作进度 |
+| director-studio/timeline/sequence.js | 片段区间与源动作进度映射。programCamera 按播放时间定位当前机位 |
+| director-studio/cinematography.js、shot-editor.js | 预设、分段、机位标签与提示词编排 |
+| director-studio/scene/shot-preview.js、move-demo.js | 场景与运镜库共用的机位采样、独立悬停预览 |
+| director-studio/dialogue.js、xinghe-text.js | 右侧对话记录、模型选择与请求处理 |
 | director-studio/scene/collision.js | 骨骼胶囊、道具包围盒、地面与移动过程检测 |
 | director-studio/scene/props.js、vendor/three/ | 道具与 Three.js 运行库。该目录是公开编辑器的运行依赖 |
 
@@ -21,7 +24,11 @@
 
 工程 JSON 保存对象 ID、类型、姿势、变换、路径、机位、片段和列表排序。运行时 visual、tag 不序列化。动作与路线的时间单位为秒；片段 start、length 定位时间，from、to 定位源动作区间。自动保存使用 localStorage；截图与录像用 IndexedDB 单独保存。输出取自机位画布，编辑标签、操控杆和网格不应出现在成片。
 
+新机位片段使用 cut 标记参与切换，剪辑点归下一段，结束后保持最后一个机位。旧工程中未标记的机位片段沿用原有预览逻辑。
+
 ## 发布前回归用例
+
+在根目录运行 `node tests/cinematography.mjs`、`node tests/commands.mjs`、`node tests/layout.mjs`、`node tests/director-api.mjs`。浏览器中按使用说明核对多机位切换、倒拖播放头、导出重开和收起对话后的未读提示。
 
 1. 新开浏览器配置，确认默认三人出现。换体型、转头、拖手脚，确认选中人物变化。
 2. 按使用说明制作 4 秒动作与推镜。分割动作、挪动后半段、改颜色，再撤销；检查分割点动作衔接和机位预览。

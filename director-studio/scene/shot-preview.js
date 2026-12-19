@@ -1,6 +1,6 @@
 import {T} from './scene.js?v=sequence1';
-import {phase} from '../timeline/sequence.js';
-import {lights} from '../cinematography.js';
+import {phase} from '../timeline/sequence.js?v=20261219a';
+import {lights} from '../cinematography.js?v=20261219a';
 
 // Carry the end pose over cuts and gaps. Split clips contribute only their source interval.
 export function sampleShots(item,time,position,target,focal){

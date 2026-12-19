@@ -59,20 +59,10 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #events button{flex:none;border-left:3px solid #ffa65e;background:#25262d}
 #events button[aria-pressed=true]{background:#543925}
 #timeline .clip-tools{overflow-x:auto;white-space:nowrap}
-#backdrop-panel p,#dialogue p{color:#c0c3cf;line-height:1.65;overflow-wrap:anywhere}
-#backdrop-panel label,#dialogue label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}
+#backdrop-panel p{color:#c0c3cf;line-height:1.65;overflow-wrap:anywhere}
+#backdrop-panel label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}
 #backdrop-panel input{width:105px}
 #import-scene,#messages button{color:#ffba80;background:#ffab6114}
-#dialogue{position:absolute;bottom:81px;right:12px;z-index:9;width:min(330px,95%);background:#1a1b21;max-height:calc(100% - 100px);overflow:auto;padding:14px;border-radius:12px;box-shadow:0 10px 40px #0006}
-#dialogue summary{cursor:pointer;color:#ffbd83}
-#dialogue input:not([type=checkbox]){width:67%}
-#dialogue input[type=checkbox]{width:auto}
-#dialogue label:has([type=checkbox]){justify-content:start}
-#messages{max-height:215px;overflow:auto;margin:8px 0}
-#messages:empty::before{content:'试试「聚焦角色A」或「旋转角色A到90度」。';color:#a8aab5}
-#chat-toggle{color:#fff}
-.drawing-route #dialogue,.filming #dialogue{display:none}
-#command:has(#chat-toggle) #examples{border-left:1px solid #ffffff25;border-radius:0}
 #command>button{white-space:nowrap}
 #blender-tools{border-bottom:1px solid var(--line);padding:8px 0;margin:0 0 12px}
 #blender-tools summary{cursor:pointer;font-size:14px;color:#ffbc85}
@@ -104,7 +94,6 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #delete-route{color:#ffa59c}
 #route-tools{justify-content:center}
 
-#dialogue:has(#offline[hidden]) label:has(#auto-run){display:none}
 #ai-status{font-size:12px}
 #models-dialog{width:min(400px,92vw);max-height:90vh;margin:auto;padding:20px;background:#1c1e25;color:#f2f2f5;border:1px solid #383b47;border-radius:15px;box-shadow:0 18px 64px #0008}
 #models-dialog::backdrop{background:#090b1177}
@@ -125,3 +114,48 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #record-range p{color:#bbc0cc;font-size:13px}
 #record-range button{display:block;width:100%;margin-top:6px;padding:10px}
 #record-range #record-part{background:#ffa65e;color:#20140b}
+
+/* AI conversation lives beside the stage, independent of the camera canvas. */
+#chat-toggle,.chat-head,.chat-foot>div,#chat-close,#auto-line{display:flex;align-items:center;gap:7px}
+#chat-toggle{position:relative;margin-left:4px;border:1px solid #ffffff1c;border-radius:9px;padding-inline:10px}
+#chat-toggle[aria-expanded=true]{color:#ffc18d;background:#ffad6814;border-color:#ffad6840}
+#chat-toggle[data-unread]::after{content:'';position:absolute;right:3px;top:2px;width:7px;height:7px;background:#ffab61;border-radius:50%;box-shadow:0 0 0 2px #191a20}
+#chat-toggle svg,#dialogue svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#dialogue{display:flex;flex-direction:column;flex:0 0 clamp(324px,27vw,414px);min-width:0;min-height:0;background:#191a20;border-left:1px solid #ffffff16;color:#eeeef4}
+.chat-head{min-height:56px;padding:0 12px 0 18px;border-bottom:1px solid #ffffff12;gap:9px}
+.chat-head>svg{color:#ffae70;fill:#ffae7026!important}
+.chat-head strong{font-size:15px;font-weight:600;flex:1}
+#chat-clear,#chat-close{color:#aaadbd;font-size:12px;padding:6px}
+#chat-close{border-radius:7px;background:#ffffff08}
+#chat-clear:hover,#chat-close:hover{color:white;background:#ffffff14}
+#messages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px 20px;scrollbar-width:thin;overflow-wrap:anywhere;user-select:text}
+#messages:empty::before{content:'在下方输入框发送消息，\A这里会显示对话记录。';white-space:pre-line;text-align:center;display:block;color:#a2a5b4;line-height:1.8;margin-top:32%}
+.chat-turn{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0 0 20px}
+.chat-turn[data-role=user]{align-items:flex-end}
+.chat-turn>small{display:flex;align-items:center;gap:7px;font-size:12px;color:#a8abbb}
+.chat-turn[data-role=assistant]>small{color:#ffbd87}
+.chat-turn time{font-size:11px;color:#8c90a2;font-variant-numeric:tabular-nums}
+.chat-turn p{max-width:100%;margin:0;padding:11px 13px;background:#25262f;border-radius:3px 13px 13px 13px;font-size:13px;line-height:1.8;color:#e6e7f0}
+.chat-turn[data-role=user] p{max-width:94%;border-radius:13px 3px 13px 13px;background:#34303a;border:1px solid #ffb9811f}
+.chat-turn[data-role=system] p{background:transparent;color:#b8bbca;padding:0;font-size:12px}
+#messages .shot-result{margin:-10px 0 22px;gap:5px;justify-content:flex-end}
+#messages .shot-result button:last-child{background:#ffb475;color:#21170e;font-weight:550}
+#messages .shot-result button:hover{filter:brightness(1.13)}
+#messages .chat-wait{color:#ffbe86;padding:9px 0}
+.chat-wait::after{content:' …'}
+.chat-foot{border-top:1px solid #ffffff12;padding:12px 16px 15px}
+.chat-foot>div{justify-content:space-between;flex-wrap:wrap}
+#configure-ai{color:#ffc18d;background:#ffac6012;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
+#auto-line{font-size:12px;color:#c1c3cf;cursor:pointer}
+#auto-run{accent-color:#ffa65e;margin:0;width:14px;height:14px}
+#ai-status{margin:9px 0 0;line-height:1.55;color:#999eae;overflow-wrap:anywhere}
+#command #examples{border-left:1px solid #ffffff25;border-radius:0}
+#command button[type=submit]:disabled{opacity:.55}
+@media(max-width:1070px){
+  main:has(#dialogue:not([hidden])) .transport .icon-button :is(span,small){display:none}
+  main:has(#dialogue:not([hidden])) .transport{gap:4px;padding-inline:6px}
+}
+@media(max-width:860px){
+  #dialogue{position:fixed;z-index:15;right:0;top:52px;bottom:0;width:min(350px,95vw);box-shadow:-14px 0 40px #0006}
+  #chat-toggle{padding-inline:7px}
+}
