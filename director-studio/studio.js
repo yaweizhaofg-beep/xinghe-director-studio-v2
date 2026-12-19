@@ -1,4 +1,4 @@
-import {clayPass} from './scene/clay.js';
+import {clayPass} from './scene/clay.js?v=clay2';
 import {validLayout} from './scene/layout.js';
 import {setupBlender} from './scene/blender.js?v=clay1';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=clay1';
@@ -72,7 +72,7 @@ function setStatus(message){
 }
 function setClay(value){
   data.clay=value;save();
-  setStatus(value?'白模已开启，截图与视频同步':'已恢复原色');
+  setStatus(value?'布景已切换白模，人物保留原色':'已恢复原色');
 }
 $('clay').onclick=()=>setClay(!data.clay);
 function save() {

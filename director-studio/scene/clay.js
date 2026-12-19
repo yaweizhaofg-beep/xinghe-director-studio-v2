@@ -3,9 +3,8 @@ import * as T from '../../vendor/three/three.module.js';
 // Swap only renderable surfaces during a pass. Editor helpers and saved materials stay intact.
 export function clayPass(scene){
   const matte=(color,side=T.FrontSide)=>new T.MeshStandardMaterial({color,roughness:.92,side});
-  const figure=matte('#fffdf8'),set=matte('#cbd0d7',T.DoubleSide),floor=matte('#b1b7c0',T.DoubleSide);
+  const set=matte('#cbd0d7',T.DoubleSide),floor=matte('#b1b7c0',T.DoubleSide);
   const sky=new T.Color('#e0e4eb'),mist=new T.Fog('#d7dee7',10,35);
-  const lights=scene.children.filter(n=>n.isLight);
   const plane=scene.children.find(n=>n.isMesh&&n.geometry.type==='PlaneGeometry');
   const shadowMap=document.createElement('canvas');shadowMap.width=shadowMap.height=96;
   const ctx=shadowMap.getContext('2d'),gradient=ctx.createRadialGradient(48,48,0,48,48,48);
@@ -16,7 +15,7 @@ export function clayPass(scene){
   const shadows=[];
   return (project,render)=>{
     if(!project.clay)return render();
-    const oldSky=scene.background,oldFog=scene.fog,oldLights=lights.map(l=>l.intensity);
+    const oldSky=scene.background,oldFog=scene.fog;
     const changes=[];
     function cover(root,material){
       root.traverse(n=>{
@@ -33,14 +32,13 @@ export function clayPass(scene){
     }
     try{
       scene.background=sky;scene.fog=mist;
-      lights.forEach((light,i)=>light.intensity=[1.38,2.65,1.55][i]??light.intensity);
       cover(plane,floor);
       for(const child of scene.children)if(child.userData.backdrop)cover(child,set);
       let index=0;
       for(const item of project.items){
         if(item.hidden||item.type==='camera')continue;
         const root=item.visual.root;
-        cover(root,item.type==='actor'?figure:set);
+        if(item.type==='prop')cover(root,set);
         if(item.type!=='actor'||item.pos[1]>.2)continue;
         const shadow=shadows[index++]??=new T.Mesh(geometry,shade);
         shadow.rotation.x=-Math.PI/2;
@@ -53,7 +51,6 @@ export function clayPass(scene){
       for(const n of shadows)n.removeFromParent();
       for(const [n,material,receive,cast] of changes){n.material=material;n.receiveShadow=receive;n.castShadow=cast;}
       scene.background=oldSky;scene.fog=oldFog;
-      lights.forEach((light,i)=>light.intensity=oldLights[i]);
     }
   };
 }
