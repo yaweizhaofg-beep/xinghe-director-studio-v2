@@ -1,5 +1,7 @@
 // Lucide 0.344.0, matching xinghe-web-delivery. License: vendor/lucide/LUCIDE-LICENSE.txt
 const glyphs={
+  lighting:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+  movement:'<path d="M3 16c2-10 18-12 18-4 0 5-8 7-13 5m3-4-4 4 4 4"/><circle cx="12" cy="10" r="1"/>',
   pencil:'<path d="m3 17 13-13 4 4-13 13-5 1z M14 6l4 4"/>',
   "scene": "<path d=\"m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z\" />\n  <path d=\"m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65\" />\n  <path d=\"m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65\" />",
   "actor": "<circle cx=\"12\" cy=\"5\" r=\"1\" />\n  <path d=\"m9 20 3-6 3 6\" />\n  <path d=\"m6 8 6 2 6-2\" />\n  <path d=\"M12 10v4\" />",

@@ -1,14 +1,15 @@
+import {highlight} from './shot-editor.js';
 import {directorEndpoint} from './ai-config.js?v=star1';
 
-import {catalog,chat} from './xinghe-text.js?v=clay1';
-export function setupDialogue({execute,context,notify,pauseForDirection}){
+import {catalog,chat} from './xinghe-text.js?v=cinema1';
+export function setupDialogue({execute,context,notify,editor,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
   const history=[],status=$('ai-status'),retry=$('ai-retry');
   let mode='local',pending=false,version=0;
   function message(role,text,remember=true){
     const line=document.createElement('p');
-    line.textContent=(role==='user'?'你 · ':'导演 · ')+text;
+    highlight(line,(role==='user'?'你 · ':'导演 · ')+text);
     log.append(line);log.scrollTop=log.scrollHeight;
     if(remember)history.push({role,content:text});
     if(history.length>6)history.shift();
@@ -41,7 +42,7 @@ export function setupDialogue({execute,context,notify,pauseForDirection}){
     $('offline').hidden=!enabled;
     $('model-open').textContent=enabled?selected.model:'选模型';
     $('model-open').title=enabled?selected.route+' / '+selected.model:'选择星核文本模型';
-    input.placeholder=enabled?'描述你想让人物或机位做什么':'试试「让 A 用 4 秒去找 B」';
+    input.placeholder=enabled?'描述你想让人物或机位做什么':'描述画面，或点 ＋ 添加光效和运镜';
   }
   async function service(payload){
     const result=await fetch(directorEndpoint,{method:payload?'POST':'GET',credentials:'omit',redirect:'error',
@@ -122,13 +123,22 @@ export function setupDialogue({execute,context,notify,pauseForDirection}){
   $('command').onsubmit=async event=>{
     event.preventDefault();
     $('suggestions').hidden=true;
-    const text=input.value.trim();
-    if(!text||pending)return;
-    if(text.length>1000)return notify('请将指令分成每段 1000 字以内');
+    if(pending)return;
+    let draft;
+    try{draft=editor.read();}catch(error){return notify(error.message);}
+    const {plan,snapshot}=draft;
+    const text=plan?.text||input.value.trim();
+    if(!text)return;
+    if(text.length>1000&&(!plan||mode!=='local'))return notify('展开预设后超过 1000 字，请分次发送。');
     if(mode!=='local')pauseForDirection(text);
     const payload={text,history:history.slice(),scene:context()};
     const check=version,usingAI=mode!=='local';
     message('user',text);input.value='';input.blur();
+    if(plan){
+      editor.reset();panel.hidden=false;
+      editor.output(log,plan,snapshot);
+      if(!usingAI)return;
+    }
     try{
       let command=text;
       if(usingAI){
@@ -137,6 +147,7 @@ export function setupDialogue({execute,context,notify,pauseForDirection}){
         const result=await ask(payload);
         if(check!==version)return;
         if(result.task)status.textContent='星核文本 · '+preferred+' · 任务 '+result.task;
+        if(plan)return message('assistant',result?.reply||'已保留分镜。点击新建机位预演查看运镜。');
         if(typeof result?.reply==='string'&&!result.command)return message('assistant',result.reply);
         if(typeof result?.command!=='string'||!result.command.trim()||result.command.length>1000)throw Error('未获得可执行的指令');
         command=result.command.trim();
@@ -158,10 +169,10 @@ export function setupDialogue({execute,context,notify,pauseForDirection}){
       if(check!==version)return;
       const reason=error.name==='TimeoutError'?'请求超时，可能已计费，请先核对星核任务记录':error instanceof TypeError||error instanceof SyntaxError?'服务未返回有效指令，请检查连接后重试':error.message;
       message('assistant',reason,false);notify(reason);panel.hidden=false;
-      if(!input.value)input.value=text;
+      if(!plan&&!input.value)input.value=text;
     }finally{
       pending=false;
-      input.placeholder=mode==='local'?'试试「让 A 用 4 秒去找 B」':'描述你想让人物或机位做什么';
+      input.placeholder=mode==='local'?'描述画面，或点 ＋ 添加光效和运镜':'描述你想让人物或机位做什么';
     }
   };
   state(false,'点「选模型」启用星核文本对话，当前仅执行本地指令。');

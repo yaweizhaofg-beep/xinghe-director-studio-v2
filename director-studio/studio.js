@@ -2,10 +2,13 @@ import {clayPass} from './scene/clay.js?v=clay2';
 import {validLayout} from './scene/layout.js';
 import {setupBlender} from './scene/blender.js?v=clay1';
 import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=clay1';
-import {setupDialogue} from './dialogue.js?v=clay1';
+import {setupDialogue} from './dialogue.js?v=cinema1';
+import {shotEditor} from './shot-editor.js';
+import {lights,moves} from './cinematography.js';
+import {sampleShots,sceneLighting} from './scene/shot-preview.js';
 import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=hold1';
 import {clipsFor,routeClips,phase,routePhase,liveClip} from './timeline/sequence.js';
-import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js';
+import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js?v=cinema1';
 import { sceneCollision } from './scene/collision.js?v=turn1';
 import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=sequence1';
 
@@ -13,6 +16,8 @@ const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
 const { scene, grid } = buildSet();
 const renderStyle=clayPass(scene);
+const lightScene=sceneLighting(scene);
+let editor;
 const sceneCamera = new T.PerspectiveCamera(48,1,.05,500);
 sceneCamera.position.set(4,3.3,8.5);
 const filmCamera = new T.PerspectiveCamera(40,16/9,.05,500);
@@ -61,7 +66,9 @@ let currentId='a', cameraMode=false, routeDraft=null, time=0, playing=false, rec
 const get = id => data.items.find(item=>item.id===id);
 const active = () => get(currentId);
 function shot(){
-  const cameras=data.items.filter(i=>i.type==='camera'&&!i.hidden&&liveClip(i,time)?.kind==='camera');
+  const chosen=get(data.camera);
+  if(chosen?.shotPlan&&!chosen.hidden&&chosen.clips?.length)return chosen;
+  const cameras=data.items.filter(i=>i.type==='camera'&&!i.shotPlan&&!i.hidden&&liveClip(i,time)?.kind==='camera');
   return cameras.sort((a,b)=>liveClip(b,time).start-liveClip(a,time).start || Number(b.id===data.camera)-Number(a.id===data.camera))[0]||get(data.camera);
 }
 let statusTimer,blockedUntil=0;
@@ -207,15 +214,21 @@ function updateScene() {
       }
     }else renderPose(item.holdAt!=null&&['walk','run'].includes(item.pose)?{...item,pose:'stand'}:item,progress,value.distance);
   }
+  const filming=shot();
+  const lightCue=liveClip(filming,time) || (filming.shotPlan&&filming.clips?.find(c=>Math.abs(c.start+c.length-time)<1e-7));
+  lightScene(lightCue?.lighting);
   for (const item of data.items.filter(item=>item.type==='camera')) {
     const current=cameraValue(item,time);
     const {root}=item.visual;
     const moving=item.path.length>1 && !item.keys.length;
     root.position.fromArray(moving ? samplePath(item.path,routePhase(item,time)).point : current.pos);
     const person=get(item.aim);
-    const target=person?.visual.joints?.head.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,-.15,0)) || (item.target ? new T.Vector3().fromArray(item.target) : defaultAim);
+    const target=person?.visual.joints?.head.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,-.15,0)) || (item.target ? new T.Vector3().fromArray(item.target) : defaultAim.clone());
     const motion=liveClip(item,time);
-    if(motion?.kind==='camera'){
+    let focal=current.focal;
+    if(item.shotPlan&&item.clips){
+      focal=sampleShots(item,time,root.position,target,focal);
+    }else if(motion?.kind==='camera'){
       const u=T.MathUtils.smoothstep(phase(motion,time),0,1);
       const offset=root.position.clone().sub(target);
       if(motion.mode==='orbit')offset.applyAxisAngle(new T.Vector3(0,1,0),u*Math.PI/3);
@@ -223,9 +236,9 @@ function updateScene() {
       if(motion.mode==='slide')offset.addScaledVector(new T.Vector3(offset.z,0,-offset.x).normalize(),1.5*u);
       root.position.copy(target).add(offset);
     }
-    if (item===shot()) {
+    if (item===filming) {
       filmCamera.position.copy(root.position);
-      filmCamera.setFocalLength(current.focal);
+      filmCamera.setFocalLength(focal);
       filmCamera.lookAt(target);
       if(item.manualRotation&&!person&&!motion)filmCamera.rotation.set(...item.rotation.map(T.MathUtils.degToRad));
       root.quaternion.copy(filmCamera.quaternion);
@@ -297,6 +310,7 @@ function select(id) {
   if (item.type==='camera') {
     $('focal').value=cameraValue(item,time).focal; $('focal-label').textContent=Math.round(cameraValue(item,time).focal)+' mm';
     $('look-at').value=item.aim;
+    $('edit-plan').hidden=!item.shotPlan;
   }
   if (item.type==='prop') {
     $('door').hidden=item.kind!=='car'; $('door').textContent=item.open?'关闭车门':'打开车门';
@@ -481,7 +495,7 @@ function tracks() {
     for(const c of clipsFor(item)){
       const clip=document.createElement('button');
       if(stacked){clip.style.height='20px';clip.style.top=c.kind==='route'?'0':'22px';track.style.height='48px';}
-      clip.className='clip';clip.textContent=c.label;clip.title=c.label+' · 拖动调整开始时间';
+      clip.className='clip';clip.textContent=c.label;clip.title=[c.label,c.frame,c.detail,'拖动调整开始时间'].filter(Boolean).join(' · ');
       clip.style.left=c.start/range*100+'%';clip.style.width=c.length/range*100+'%';clip.style.backgroundColor=c.color;
       clip.classList.toggle('chosen',selectedClip?.id===c.id && selectedClip.owner===item.id);
       lane.append(clip);
@@ -1130,10 +1144,11 @@ function actorThumbnail(type){
 
 function showPanel(panel){
   library.hidden=!panel;
+  editor?.panel(panel);
   $('backdrop-panel').hidden=panel!=='backdrop';
   if(panel && innerWidth<=1120)closeInspector();
   $('scene-panel').hidden=panel!=='scene';$('asset-panel').hidden=!['actors','props'].includes(panel);$('camera-panel').hidden=panel!=='cameras';$('media-panel').hidden=panel!=='media';
-  $('library-title').textContent=({backdrop:'场景',scene:'图层',actors:'添加角色',props:'道具',cameras:'添加机位',media:'参考素材'})[panel];
+  $('library-title').textContent=({lighting:'光效',movement:'运镜',backdrop:'场景',scene:'图层',actors:'添加角色',props:'道具',cameras:'添加机位',media:'参考素材'})[panel];
   document.querySelectorAll('[data-panel]').forEach(b=>b.ariaPressed=String(b.dataset.panel===panel));
   if(['actors','props'].includes(panel)){
     const entries=panel==='actors'?Object.entries(bodyTypes):Object.entries(propNames);
@@ -1190,6 +1205,7 @@ function restore(raw){
   ids.add(item.id);
   for(const clip of [...(item.clips||[]),...(item.routeClips||[])]){
     if(!['route','pose','camera'].includes(clip.kind)||typeof clip.id!=='string'||![clip.start,clip.length,clip.from,clip.to].every(Number.isFinite)||clip.start<0||clip.length<=0||clip.from<0||clip.to>1||clip.to<clip.from)throw Error('片段数据不正确');
+    if(clip.kind==='camera'&&[clip.frame,clip.detail].some(v=>v!=null&&typeof v!=='string'))throw Error('分镜描述格式错误');
     if(clip.kind==='pose'){
       const valid=name=>Object.hasOwn(poseNames,name)||['hug','lowHug'].includes(name);
       if(!valid(clip.pose?.pose)||clip.transition&&(!valid(clip.transition.previous)||!Number.isFinite(clip.transition.yaw)))throw Error('动作姿势无效');
@@ -1198,6 +1214,7 @@ function restore(raw){
   if(item.rotation&&!finiteArray(item.rotation,3)||item.scale&&(!finiteArray(item.scale,3)||item.scale.some(n=>n<=0)))throw Error('变换数据不正确');
   if(item.type==='actor'&&(!(item.bodyType in bodyTypes)||!(item.pose in poseNames)))throw Error('人物格式不正确');
   if(item.type==='prop'&&!(item.kind in propNames))throw Error('未知道具');
+  if(item.shotPlan&&(item.type!=='camera'||typeof item.shotPlan!=='string'||!Array.isArray(item.clips)||typeof (item.shotIntro??'')!=='string'))throw Error('分镜机位格式错误');
   if(item.type==='camera'&&(!Number.isFinite(item.focal)||item.focal<=0||!Array.isArray(item.keys)||!item.keys.every(k=>Number.isFinite(k.time)&&Number.isFinite(k.focal)&&finiteArray(k.pos,3))))throw Error('机位格式不正确');
  }
  if(next.backdrop){
@@ -1417,6 +1434,50 @@ function openDetails(){
   setInspector('properties');
   select(currentId);
 }
+function cameraSnapshot(){
+  const item=get(data.camera);
+  const value=cameraValue(item,time);
+  const pos=item.visual.root.position.toArray();
+  let target=item.target?.slice()||defaultAim.toArray();
+  if((item.manualRotation||item.shotPlan)&&!item.aim){
+    const direction=new T.Vector3(0,0,-1).applyQuaternion(item.visual.root.quaternion);
+    target=item.visual.root.position.clone().addScaledVector(direction,Math.max(1,item.visual.root.position.distanceTo(defaultAim))).toArray();
+  }
+  return {name:item.name,pos,target,aim:item.aim,aimName:get(item.aim)?.name,
+    focal:item===shot()?filmCamera.getFocalLength():value.focal,duration:duration()};
+}
+function moveCamera(){
+  if(recorder||routeDraft)return;
+  const item=get(data.camera);
+  if(item.locked||item.hidden)return setStatus('请先在图层中显示并解锁当前机位。');
+  seek(item.shotPlan?0:time);switchView(false);showPanel(null);select(item.id);
+  if(item.shotPlan)$('timeline').hidden=true;
+  updateScene();
+  orbit.target.copy(item.visual.root.position).add(new T.Vector3(0,-.8,0));
+  sceneCamera.position.copy(orbit.target).add(new T.Vector3(5,3,3));
+  orbit.update();
+  document.querySelector('[data-mode=translate]').click();openDetails();
+  $('dialogue').hidden=true;
+  setStatus('拖动机位坐标轴或修改右侧位置，发送时取当前机位。');
+}
+function applyPlan({camera,shots,text,intro}){
+  if(recorder||routeDraft)throw Error('请先结束录制或画线。');
+  if(data.items.length>=100)throw Error('当前工程已达到 100 个对象。');
+  const clips=shots.map(s=>({
+    id:crypto.randomUUID(),kind:'camera',mode:s.movement||'fixed',lighting:s.lighting,
+    start:s.start,length:s.end-s.start,from:0,to:1,
+    label:[moves[s.movement]?.[0]||'固定',lights[s.lighting]?.[0]].filter(Boolean).join(' · '),
+    color:s.movement?'#365f8a':'#805e39',frame:s.frame,detail:s.detail
+  }));
+  const id=crypto.randomUUID();
+  const item=entity(id,'分镜机位 '+(data.items.filter(i=>i.shotPlan).length+1),'camera',[...camera.pos],{
+    shotPlan:text,shotIntro:intro,keys:[],target:[...camera.target],focal:camera.focal,aim:get(camera.aim)?.id||'',clips
+  });
+  seek(0);data.items.push(item);mount(item);currentId=id;data.camera=id;
+  selectedClip=null;showPanel(null);closeInspector();$('timeline').hidden=false;
+  lists();save();resizeStage();switchView(true);seek(clips[0].start);play();
+  setStatus('已新建分镜机位 · 预演预设与近似灯光，文字画面保留在提示词中。');
+}
 function initWorkspace(){
   initSnapshots();
   $('event-toggle').onclick=()=>{
@@ -1427,6 +1488,7 @@ function initWorkspace(){
   };
   iconButton(document.querySelector('[data-panel=backdrop]'),'window','场景',true);
   $('import-scene').onclick=()=>$('scene-file').click();
+  for(const [kind,title] of [['lighting','光效'],['movement','运镜']])iconButton(document.querySelector('[data-panel='+kind+']'),kind,title,true);
   iconButton($('pencil'),'pencil','画笔',true);
   iconButton($('help'),'help','帮助',true);
   for(const [panel,label] of Object.entries({scene:'图层',actors:'人物',props:'道具',cameras:'机位',media:'素材'})){
@@ -1454,7 +1516,19 @@ function initWorkspace(){
   document.addEventListener('pointerdown',e=>{
     if(!e.target.closest('#command'))suggestions.hidden=true;
   });
-  setupDialogue({
+  editor=shotEditor({showPanel,camera:cameraSnapshot,moveCamera,applyPlan,notify:setStatus});
+  $('edit-plan').onclick=()=>{
+    const item=active();
+    const rows=item.clips.filter(c=>c.kind==='camera').sort((a,b)=>a.start-b.start).map(c=>({
+      start:c.start,end:+(c.start+c.length).toFixed(6),frame:c.frame,detail:c.detail,
+      lighting:Object.hasOwn(lights,c.lighting)?c.lighting:undefined,
+      movement:Object.hasOwn(moves,c.mode)?c.mode:undefined
+    }));
+    if(editor.restore({intro:item.shotIntro||'',rows})){
+      seek(0);switchView(false);closeInspector();$('timeline').hidden=true;
+    }
+  };
+  setupDialogue({editor,
     execute:runCommand, notify:setStatus,
     pauseForDirection:text=>{
       if(playing&&!recorder&&/找|走|跑|靠近|抱|面前|来到/.test(text))seek(time);
