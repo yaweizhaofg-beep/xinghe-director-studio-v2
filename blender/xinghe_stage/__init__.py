@@ -1,7 +1,7 @@
 bl_info = {
     "name": "星核耀火 · 空间导演台",
     "author": "星核耀火",
-    "version": (1, 0, 0),
+    "version": (1, 2, 2),
     "blender": (4, 5, 0),
     "location": "3D View > Sidebar > 导演台",
     "category": "3D View",
@@ -14,6 +14,7 @@ import re
 import uuid
 
 import bpy
+from .freeform import validate, build_freeform, rebuild
 from bpy.props import StringProperty, EnumProperty, IntProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
@@ -30,6 +31,9 @@ def read_job(path):
         raise ValueError('请选择导演台下载的搭建单')
     if not re.fullmatch('[0-9a-f]{32}', str(job.get('id', ''))):
         raise ValueError('任务编号无效')
+    if job.get('kind') == 'freeform':
+        validate(job.get('blueprint'))
+        return job
     if job.get('kind') not in LABELS:
         raise ValueError('未知场景')
     for key, low, high in [('width', 12, 60), ('depth', 14, 80), ('rows', 2, 10)]:
@@ -136,7 +140,10 @@ def export_glb(path, collection=None):
 
 
 def process_job(context, job, output=None):
-    group = build(context, job['kind'], job['width'], job['depth'], job['rows'])
+    if job['kind'] == 'freeform':
+        group = build_freeform(context, job['blueprint'])
+    else:
+        group = build(context, job['kind'], job['width'], job['depth'], job['rows'])
     if output:
         export_glb(output, group)
     return group
@@ -225,6 +232,20 @@ class XH_OT_export(bpy.types.Operator, ExportHelper):
         return {'FINISHED'}
 
 
+class XH_OT_rebuild(bpy.types.Operator):
+    bl_idname = 'xinghe.rebuild'
+    bl_label = '重建选中构件'
+    bl_options = {'REGISTER','UNDO'}
+
+    def execute(self, context):
+        try:
+            rebuild(context.active_object)
+            return {'FINISHED'}
+        except Exception as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+
+
 class XH_PT_panel(bpy.types.Panel):
     bl_label = '星核耀火 · 空间导演台'
     bl_idname = 'XH_PT_stage'
@@ -235,6 +256,14 @@ class XH_PT_panel(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         layout.enabled = context.mode == 'OBJECT'
+        obj=context.active_object
+        if obj and obj.type=='MESH' and 'xh_definition' in obj:
+            box=layout.box()
+            box.label(text='参数建模 · '+obj.name)
+            for key,label in [('length','长度'),('width','宽度'),('rise','高度'),('span','净跨'),('radius','半径'),('count','数量')]:
+                if 'xh_'+key in obj:
+                    box.prop(obj,'["xh_'+key+'"]',text=label)
+            box.operator('xinghe.rebuild')
         layout.operator('xinghe.link', text='停止联动' if watch else '选择联动文件夹')
         if watch:
             layout.label(text=watch['folder'].name)
@@ -246,7 +275,7 @@ class XH_PT_panel(bpy.types.Panel):
         layout.operator('xinghe.send')
 
 
-classes = (XH_OT_watch, XH_OT_build, XH_OT_read, XH_OT_export, XH_PT_panel)
+classes = (XH_OT_watch, XH_OT_build, XH_OT_read, XH_OT_export, XH_OT_rebuild, XH_PT_panel)
 
 
 def stop():

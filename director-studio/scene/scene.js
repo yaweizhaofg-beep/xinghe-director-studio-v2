@@ -37,7 +37,7 @@ export function buildSet() {
   const grid = new T.GridHelper(14,28,'#29465a','#253445');
   grid.position.y=.008;
   scene.add(grid);
-  return {scene,grid};
+  return {scene,grid,floor};
 }
 
 export const jointLabels = {

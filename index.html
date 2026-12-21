@@ -1,39 +1,51 @@
-<!doctype html><html lang="zh-CN"><head><base href="./director-studio/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>空间导演台 2.0 · 星核耀火</title><link rel="stylesheet" href="./ui/studio.css"><link rel="stylesheet" href="./ui/brand.css"><link rel="stylesheet" href="./ui/workspace.css?v=20261219b"><link rel="stylesheet" href="./ui/cinema.css?v=20261219b"></head><body>
-<header><img class="logo" src="./ui/logo.png" alt="星核耀火 AI"><strong>空间导演台 2.0</strong><span class="project-title">本地自动保存</span><div class="actions"><button id="undo" title="撤销 ⌘Z / Ctrl+Z / C+Z">↶</button><button id="redo" title="重做 ⇧⌘Z">↷</button><button id="export-project">保存工程</button><button id="import-project">打开工程</button><button id="chat-toggle" aria-label="AI 对话" title="展开 AI 对话" aria-expanded="false" aria-controls="dialogue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a4 4 0 0 1-4 4H9l-5 3v-6a4 4 0 0 1-1-3V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-7 4h4"/></svg><span>AI 对话</span></button><input id="project-file" type="file" accept=".json" hidden></div></header>
+<!doctype html><html lang="zh-CN"><head><base href="./director-studio/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>空间导演台 2.0 · 星核耀火</title><link rel="stylesheet" href="./ui/studio.css"><link rel="stylesheet" href="./ui/brand.css"><link rel="stylesheet" href="./ui/workspace.css?v=20261219b"><link rel="stylesheet" href="./ui/cinema.css?v=param2"><link rel="stylesheet" href="./ui/projects.css?v=scene3"></head><body>
+<dialog id="projects" aria-labelledby="projects-heading">
+<div class="project-brand"><img src="./ui/logo.png" alt="星核耀火">空间导演台<button id="project-close" aria-label="返回当前工程">×</button></div>
+<h1 id="projects-heading">新建工程</h1>
+<form id="create-project">
+<input id="project-name" aria-label="工程名称" placeholder="输入工程名称" maxlength="48">
+<div class="start-options"><label><input type="radio" name="start" value="empty" checked>空白片场<small>仅保留一台机位</small></label><label><input type="radio" name="start" value="example">车站示例<small>含三名角色和机位</small></label></div>
+<div class="start-actions"><button type="submit">＋ 新建工程</button><button type="button" id="open-json">打开工程文件</button></div>
+</form><p id="project-error" role="alert"></p><section id="recent-wrap"><h2>最近工程</h2><div id="recent-projects"></div></section>
+</dialog><header><img class="logo" src="./ui/logo.png" alt="星核耀火 AI"><strong>空间导演台 2.0</strong><button id="project-list" title="切换项目"></button><span class="project-title">本地自动保存</span><div class="actions"><button id="undo" title="撤销 ⌘Z / Ctrl+Z / C+Z">↶</button><button id="redo" title="重做 ⇧⌘Z">↷</button><button id="new-project">＋ 新建</button><button id="export-project">保存工程</button><button id="import-project">打开工程</button><button id="chat-toggle" aria-label="AI 对话" title="展开 AI 对话" aria-expanded="false" aria-controls="dialogue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a4 4 0 0 1-4 4H9l-5 3v-6a4 4 0 0 1-1-3V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-7 4h4"/></svg><span>AI 对话</span></button><input id="project-file" type="file" accept=".json" hidden></div></header>
 <main><nav class="rail"><button data-panel="scene" title="场景" aria-label="场景">▱</button><button data-panel="actors" title="添加角色" aria-label="添加角色">♙</button><button data-panel="cameras" title="机位" aria-label="机位">▣</button><button data-panel="lighting" title="光效"></button><button data-panel="movement" title="运镜"></button><button data-panel="props" title="道具" aria-label="道具">▧</button><button data-panel="media" title="参考素材" aria-label="参考素材">▨</button><button data-panel="backdrop" title="导入 Blender 场景"></button><button id="pencil" title="为当前人物或机位画路径"></button><button id="help" title="使用帮助">?</button></nav>
 <aside class="objects" hidden><button class="dismiss" aria-label="关闭面板">×</button><h2 id="library-title">场景</h2><section id="skill-panel" hidden>
 <input id="skill-search" type="search" aria-label="搜索预设">
 <div id="skill-scope"></div><div id="skill-options"></div>
 </section><section id="backdrop-panel" hidden>
-<details id="blender-tools"><summary>生成场景 · Blender 联动</summary>
-<label>布景<select id="build-kind"><option value="station">车站大厅</option><option value="office">办公室</option><option value="palace">宫殿正厅</option></select></label>
-<label>宽度（米）<input id="build-width" type="number" min="12" max="60" value="20" required></label>
-<label>进深（米）<input id="build-depth" type="number" min="14" max="80" value="24" required></label>
-<label>排数<input id="build-rows" type="number" min="2" max="10" value="4" required></label>
-<button id="build-local">在画布生成</button>
-<p><a href="../blender/xinghe-stage.zip" download>下载插件 ZIP</a> · <a href="../guide/#blender" target="_blank" rel="noopener">安装教程</a></p>
-<p>打开 Blender，在两端选同一个专用空文件夹。</p>
-<button id="link-folder">选择联动文件夹</button>
-<button id="send-job" hidden>发送搭建</button><button id="cancel-job" hidden>停止接收</button>
-<button id="download-job">下载搭建单</button>
-<p role="status" id="link-status"></p></details>
-<button id="station">车站大厅 · 示例</button><button id="import-scene">导入 Blender 场景</button><input hidden id="scene-file" type="file" accept=".glb">
-<p id="backdrop-name">未导入场景</p>
-<div id="backdrop-options" hidden>
-<button id="download-scene">下载当前布景 GLB</button>
+<button class="scene-action" id="create-scene"><span>AI 新建场景<small>在对话框描述你想要的画面</small></span></button>
+<button class="scene-action" id="import-scene"><span>导入已有模型<small>选择 .glb 或 .blend 文件</small></span></button>
+<input hidden id="scene-file" type="file" accept=".glb,.blend">
+<div class="scene-connection"><span id="scene-ready" role="status">检查 Blender 连接中</span><button id="scene-check" title="重新检查 Blender 连接" hidden>重连</button></div>
+<p id="scene-help" hidden></p>
+<div class="scene-current"><small>当前场景</small><strong id="backdrop-name">空白片场</strong>
+<details id="backdrop-options" hidden><summary>调整位置与大小</summary>
 <label><input type="checkbox" id="retain-placement" checked> 替换时保留摆放位置和比例</label>
 <label>比例<input type="number" step="0.1" min="0.001" id="scene-scale"></label>
 <label>旋转（度）<input type="number" step="5" id="scene-angle"></label>
 <label>左右 X<input type="number" step=".1" id="scene-x"></label>
 <label>高度 Y<input type="number" step=".1" id="scene-y"></label>
 <label>前后 Z<input type="number" step=".1" id="scene-z"></label>
-<button id="remove-scene">移除场景</button></div>
-<p>在 Blender 中选择「文件 → 导出 → glTF 2.0」，格式选 GLB，关闭压缩。以世界原点为中心，地面高度设为 0。</p>
-<p>场景作为布景显示，走位按平地计算。换设备时请连同工程一起带上 GLB。</p></section>
+<button id="download-scene">导出场景 GLB</button>
+<button id="remove-scene">移除布景</button></details></div>
+<button id="station">试用车站示例<small>无需模型或插件</small></button>
+<details id="blender-tools"><summary>高级设置</summary>
+<h3>自定义示例</h3><label>布景<select id="build-kind"><option value="station">车站大厅</option><option value="office">办公室</option><option value="palace">宫殿正厅</option></select></label>
+<label>宽度（米）<input id="build-width" type="number" min="12" max="60" value="20" required></label>
+<label>进深（米）<input id="build-depth" type="number" min="14" max="80" value="24" required></label>
+<label>排数<input id="build-rows" type="number" min="2" max="10" value="4" required></label>
+<button id="build-local">应用示例</button>
+<h3>Blender 插件联动</h3><p><a href="../blender/xinghe-stage.zip" download>下载插件 ZIP</a> · <a href="../guide/#blender" target="_blank" rel="noopener">安装教程</a></p>
+<p>使用插件时，在这里和 Blender 中选择同一个空文件夹。</p>
+<button id="link-folder">选择联动文件夹</button>
+<button id="send-job" hidden>发送搭建</button><button id="cancel-job" hidden>停止接收</button>
+<button id="download-job">下载搭建单</button>
+<p role="status" id="link-status"></p></details>
+</section>
 <div id="scene-panel"><input id="search" placeholder="搜索场景对象" aria-label="搜索场景对象"><div id="objects"></div>
 <details id="snapshots"><summary>场景快照</summary>
 <form id="snapshot-form"><input aria-label="快照名称" maxlength="36" placeholder="快照名称"><button>保存快照</button></form>
-<div id="snapshot-list"></div></details></div><div id="asset-panel" hidden><div id="asset-grid"></div></div><div id="camera-panel" hidden><button id="add-camera" title="将当前导演视角保存为新机位">＋ 取当前视角</button><div id="camera-list" aria-label="机位与运镜"></div></div><div id="media-panel" hidden><div id="media"></div></div><div hidden><select id="asset"><option value="adult">成人</option></select><button id="add">添加</button></div></aside>
+<div id="snapshot-list"></div></details></div><div id="asset-panel" hidden><div id="prop-actions" class="model-actions"><button id="import-prop">↑ 导入 Blender 道具<small>.blend · .glb</small></button><input hidden id="prop-file" type="file" accept=".glb,.blend"><button id="create-prop">＋ 新建方块</button></div><div id="asset-grid"></div></div><div id="camera-panel" hidden><button id="add-camera" title="将当前导演视角保存为新机位">＋ 取当前视角</button><div id="camera-list" aria-label="机位与运镜"></div></div><div id="media-panel" hidden><div id="media"></div></div><div hidden><select id="asset"><option value="adult">成人</option></select><button id="add">添加</button></div></aside>
 <section class="workspace"><div id="stage"><div id="collision-state">碰撞检查准备中…</div><div id="model-state" role="status">正在加载真实人物…</div><div id="labels"></div><canvas id="film-names" hidden></canvas><div class="view-switch segments"><button id="director" aria-pressed="true">导演视角</button><button id="view-camera" aria-pressed="false">机位视角</button></div><div class="view-tools"><button id="clay" aria-pressed="false" title="布景和道具白模，人物保留原色"><i></i>白模</button><button id="top-view">顶视图</button><button id="focus">聚焦</button><button id="reset-view">重置视角</button></div><div id="route-pins"></div><div id="route-tools" hidden><span id="route-hint"></span><label title="路线颜色">颜色 <input type="color" id="route-color"></label><button id="redraw">重画</button><button id="reverse-route">反向</button><button id="delete-route">删除路线</button><button id="undo-point">撤销</button><button id="finish-route">完成</button><button id="cancel-route">取消</button></div><span id="stage-tip">点击选中 · 拖空白旋转 · 右键平移 · 滚轮缩放</span><div class="floating-tools"><div class="tool-group"><button data-mode="translate" aria-pressed="true" title="移动 W">↖<small>移动</small></button><button data-mode="rotate" title="旋转 E">⟳<small>旋转</small></button><button data-mode="scale" title="缩放 R">⤢<small>缩放</small></button><button id="edit-joints" title="调整人物关节">♙<small>关节</small></button><button id="resume-motion" hidden>恢复原轨迹</button><button id="edit-route" hidden>编辑路线</button><button id="details">属性</button></div></div>
 <dialog id="models-dialog" aria-labelledby="models-title">
 <div><strong id="models-title">星核文本模型</strong><button id="models-close" aria-label="关闭">×</button></div>
@@ -48,8 +60,8 @@
 <form id="command">
 <div id="shot-editor" hidden><div id="shot-tools"><div id="global-tags"></div><button type="button" id="shot-add">＋ 分段</button><button type="button" id="shot-camera">移动机位</button></div><div id="shot-rows"></div></div>
 <button type="button" id="skill-add" aria-label="添加光效、运镜或分段" aria-expanded="false">＋</button>
-<div id="skill-menu" hidden><button type="button" data-bank="lighting">光效</button><button type="button" data-bank="movement">运镜</button><button type="button" id="new-range">分段编排</button><button type="button" id="move-camera">移动机位</button></div><button type="button" id="model-open" title="选择星核文本模型">选模型</button><button type="button" id="examples" title="查看对话示例">示例</button>
-<div class="prompt-wrap"><textarea rows="1" id="prompt" aria-label="发送给 AI 导演" placeholder="输入 @ 选择角色、机位、光效或运镜"></textarea></div>
+<div id="skill-menu" hidden><button type="button" data-bank="lighting">光效</button><button type="button" data-bank="movement">运镜</button><button type="button" id="new-white-scene">Blender 白模场景</button><button type="button" id="bridge-example">江南石拱桥示例</button><button type="button" id="new-range">分段编排</button><button type="button" id="move-camera">移动机位</button></div><button type="button" id="model-open" title="选择星核文本模型">选模型</button><button type="button" id="examples" title="查看对话示例">示例</button>
+<button type="button" id="blender-mode" title="退出 Blender 白模模式" hidden>Blender 白模 ×</button><div class="prompt-wrap"><textarea rows="1" id="prompt" aria-label="发送给 AI 导演" placeholder="输入 @ 选择角色、机位、光效或运镜"></textarea></div>
 <button aria-label="发送消息" title="发送（Enter）" type="submit">↑</button>
 <div id="suggestions" hidden></div></form>
 <div id="context-menu" hidden></div><div id="joint-handles"></div></div>
@@ -71,4 +83,4 @@
 <label id="auto-line" hidden><input id="auto-run" type="checkbox" checked>直接执行 AI 操作</label>
 <p id="ai-status" role="status"></p>
 </div>
-</section></main><script type="module" src="./studio.js?v=20261219b"></script></body></html>
+</section></main><script type="module" src="./studio.js?v=fix1"></script></body></html>

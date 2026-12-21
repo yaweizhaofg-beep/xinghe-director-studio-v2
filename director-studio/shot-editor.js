@@ -313,7 +313,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
     $('stage').style.setProperty('--composer',$('command').offsetHeight+'px');
   }).observe($('command'));
   function output(log,plan,snapshot){
-    const bar=document.createElement('div');bar.className='shot-result';
+    const bar=document.createElement('div');bar.className='shot-result';bar.shot={plan,snapshot};
     const copy=button('复制提示词',async()=>{
       try{await navigator.clipboard.writeText(plan.text);copy.textContent='已复制';}
       catch{window.prompt('复制分镜提示词',plan.text);}
@@ -331,6 +331,11 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
     return typed;
   }
   return {panel,output,restore,actors,paint,insertShot,updateShots,
+    snapshot:()=>({draft:{...draft,intro:input.value},links}),
+    resume(saved){
+      draft=saved.draft;target=draft;previous=input.value=draft.intro;links=saved.links||[];
+      paint();render();
+    },
     fillExample(text){
       // An example replaces the whole prompt, even if it starts with the same camera.
       links=[];input.value=text;paint();input.focus();

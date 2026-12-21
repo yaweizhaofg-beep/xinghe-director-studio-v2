@@ -98,3 +98,9 @@ main .objects:has(#skill-panel:not([hidden])){width:clamp(288px,24vw,364px);padd
 #mentions input[type=number]{width:95px;margin:0 7px;padding:6px 8px;border:1px solid #b49bf9;border-radius:7px;background:#11131a;color:#decfff;font-size:15px}
 #mentions input+button{flex:none;margin-left:auto;color:#ffc48f;background:#ffa65e20;padding-inline:16px}
 #command button[type=submit][data-linked]{font-size:13px;width:48px;font-weight:600}
+#command #blender-mode{background:#77b8ff1c;color:#a9d4ff;border:1px solid #77b8ff38;padding:5px 8px;border-radius:7px;font-size:12px}
+@container(max-width:500px){#command #blender-mode{order:-2}}
+.bridge-controls{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px;flex-wrap:wrap}
+.bridge-controls input{width:64px;background:#17181e;border:1px solid #ffffff30;color:inherit;border-radius:6px;padding:6px}
+.bridge-controls button{background:#ffa75c;color:#211810;border-radius:8px;padding:7px 12px}
+.bridge-controls button:disabled{opacity:.55}

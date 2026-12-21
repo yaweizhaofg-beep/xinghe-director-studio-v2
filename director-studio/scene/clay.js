@@ -31,6 +31,10 @@ export function clayPass(scene){
       });
     }
     try{
+      const plan=project.backdrop?.blueprint;
+      const extent=plan?Math.max(plan.width,plan.depth):0;
+      mist.near=Math.max(10,extent*.28);
+      mist.far=Math.max(35,extent*.85);
       scene.background=sky;scene.fog=mist;
       cover(plane,floor);
       for(const child of scene.children)if(child.userData.backdrop)cover(child,set);

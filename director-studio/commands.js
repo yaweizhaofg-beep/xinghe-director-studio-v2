@@ -97,7 +97,7 @@ export function planApproach({actor,target,move={},steps},goal={point:target.pos
   const path=along?(actor.drawnPath||actor.path).map(point=>[...point]):[[...actor.pos]];
   const [x,,z]=goal.point;
   const hugging=steps.some(s=>s.pose==='hug');
-  const gap=(hugging ? .57 : 1.05)*Math.max(actor.scale?.[0]||1,target.scale?.[0]||1);
+  const gap=(hugging ? (move.paired ? .43 : .57) : 1.05)*Math.max(actor.scale?.[0]||1,target.scale?.[0]||1);
   const distance=p=>Math.hypot(p[0]-x,p[2]-z);
   for(let i=1;i<path.length;i++){
     if(distance(path[i])<=gap){path.length=i;break;}

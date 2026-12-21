@@ -4,3 +4,5 @@ node_modules/
 *.glb
 *.cclayproject
 !director-studio/models/*.glb
+
+__pycache__/

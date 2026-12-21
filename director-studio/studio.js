@@ -1,22 +1,25 @@
+import {projects,projectKey,projectName,existing} from './projects.js';
+import {performance as stagePerformance} from './timeline/performance.js?v=cast2';
+import {validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {editShots} from './timeline/shot-edits.js?v=20261219b';
 import {cameraLayers} from './ui/camera-layers.js?v=20261219b';
-import {clayPass} from './scene/clay.js?v=clay2';
+import {clayPass} from './scene/clay.js?v=param2';
 import {validLayout} from './scene/layout.js';
-import {setupBlender} from './scene/blender.js?v=clay1';
-import {setupBackdrop,stationSettings} from './scene/backdrop.js?v=clay1';
-import {setupDialogue} from './dialogue.js?v=20261219b';
-import {shotEditor} from './shot-editor.js?v=20261219b';
+import {setupBlender} from './scene/blender.js?v=fix1';
+import {setupBackdrop,stationSettings,importProp,mountProp,dispose} from './scene/backdrop.js?v=fix1';
+import {setupDialogue} from './dialogue.js?v=fix1';
+import {shotEditor} from './shot-editor.js?v=projects1';
 import {lights,moves,cameraTag,seconds,retime} from './cinematography.js?v=20261219b';
-import {sampleShots,sceneLighting} from './scene/shot-preview.js?v=20261219b';
-import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=hold1';
+import {sampleShots,sceneLighting} from './scene/shot-preview.js?v=fix1';
+import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=cast2';
 import {clipsFor,routeClips,phase,routePhase,liveClip,programCamera,cameraSequence} from './timeline/sequence.js?v=20261219a';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js?v=cinema1';
 import { sceneCollision } from './scene/collision.js?v=turn1';
-import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=sequence1';
+import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=param1';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
-const { scene, grid } = buildSet();
+const { scene, grid, floor } = buildSet();
 const renderStyle=clayPass(scene);
 const lightScene=sceneLighting(scene);
 let editor,chatPanel;
@@ -42,7 +45,7 @@ const floorPlane = new T.Plane(new T.Vector3(0,1,0),0), raycaster = new T.Raycas
 const exportCanvas = document.createElement('canvas'), output = exportCanvas.getContext('2d');
 const colors=['#4f8ef7','#f75353','#41c554','#e2bb66'];
 const propNames={chair:'椅子',table:'桌子',window:'窗户',lamp:'落地灯',bed:'床',dishes:'餐具',car:'汽车'};
-const key='xinghe.spatial.v2';
+const key=projectKey;
 let safeScene=null,safeShapes=null,safeTime=0,checkingCollision=false,collisionBlocked=false;
 let inspectorTab='properties', history=[], historyIndex=-1, restoring=false, gizmoMode='translate', jointDrag=null;
 const entity = (id,name,type,pos,extras={}) => ({id,name,type,pos,begin:0,seconds:3,path:[],...extras});
@@ -64,7 +67,7 @@ try {
 } catch {}
 data ||= structuredClone(base);
 let selectedClip=null;
-let currentId='a', cameraMode=false, routeDraft=null, time=0, playing=false, recorder=null, previousFrame=0;
+let currentId=data.items[0].id, cameraMode=false, routeDraft=null, time=0, playing=false, recorder=null, previousFrame=0;
 const get = id => data.items.find(item=>item.id===id);
 const active = () => get(currentId);
 const cameraTree=cameraLayers($('camera-list'),{
@@ -130,6 +133,7 @@ function setClay(value){
 }
 $('clay').onclick=()=>setClay(!data.clay);
 function save() {
+  if(!existing)return;
   $('clay').setAttribute('aria-pressed',String(!!data.clay));
   if(!checkingCollision&&allModelsReady()){updateScene();if(!enforceCollisions())return;}
   const {items,...settings}=data;
@@ -149,14 +153,21 @@ function updateModelStatus(){
  if(failed.length)setStatus('人物资源未加载成功。已停止输出，不会替换成木头人。');
 
 }
-function mount(item) {
+function mount(item,model) {
   if (item.type==='actor') {
     item.color ||= colors[data.items.filter(i=>i.type==='actor').indexOf(item)%colors.length];
     item.visual=buildActor(item.color,item.bodyType||'male');
     item.visual.ready.then(updateModelStatus);
     queueMicrotask(updateModelStatus);
   } else if (item.type==='prop') {
-    item.visual={root:createProp(item.kind)};
+    if(item.kind==='model'){
+      const root=new T.Group();
+      item.visual={root};
+      if(model)root.add(model);else mountProp(root,item.hash).catch(error=>setStatus(item.name+' · '+error.message));
+    }else if(item.kind==='block'){
+      const root=new T.Group(),block=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial({color:0xeeeeee}));
+      block.position.y=.5;block.castShadow=block.receiveShadow=true;root.add(block);item.visual={root};
+    }else item.visual={root:createProp(item.kind)};
     item.visual.root.rotation.y=item.yaw || 0;
   } else {
     const root=new T.Group();
@@ -173,7 +184,7 @@ function mount(item) {
   item.visual.root.userData.entity=item.id;
   scene.add(item.visual.root);
 }
-data.items.forEach(mount);
+data.items.forEach(item=>mount(item));
 const duration = () => Math.max(data.totalSeconds||(data.items.some(i=>i.shotPlan&&i.clips?.length) ? .2 : 6),...data.items.flatMap(item=>[item.keys?.at(-1)?.time||0,...clipsFor(item).map(c=>c.start+c.length)]));
 function cameraValue(item, t) {
   const keys=item.keys;
@@ -204,7 +215,7 @@ function actorFrame(item){
       const {yaw,previous:from}=directed.transition;
       const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
-      value.yaw+=turn*(from==='stand'?mix:1);
+      value.yaw+=turn*(from==='stand'&&previous?.transition?.yaw!==yaw?mix:1);
     }
     const baseYaw=value.yaw;
     if(driven)value.yaw+=item.headingOffset||0;
@@ -247,8 +258,11 @@ function updateScene() {
     if(directed?.transition&&directed.kind==='pose'){
       const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const from=directed.transition.previous;
+      const axes=directed.pose.jointAxes||{};
+      const jointAxes=directed.transition.blendAxes
+        ?Object.fromEntries(Object.entries(axes).map(([key,values])=>[key,values.map(v=>v*mix)])):axes;
       renderPose({...item,pose:directed.pose.pose,transition:{previous:from,mix},
-        joints:directed.pose.joints||{},jointAxes:directed.pose.jointAxes||{},boneOverrides:directed.pose.boneOverrides||{}},0,0);
+        joints:directed.pose.joints||{},jointAxes,boneOverrides:directed.pose.boneOverrides||{}},0,0);
     }else if(action?.kind==='pose'){
       const strength=Math.sin(Math.PI*phase(action,frameTime))**2;
       renderPose({...item,...action.pose},progress,value.distance);
@@ -271,7 +285,8 @@ function updateScene() {
     }
   }
   const lightCue=liveClip(filming,time) || (filming.shotPlan&&filming.clips?.find(c=>Math.abs(c.start+c.length-time)<1e-7));
-  lightScene(lightCue?.lighting);
+  lightScene(lightCue?.lighting,data.lighting);
+  viewport.toneMappingExposure=film.toneMappingExposure=data.lighting?.exposure??1;
   for (const item of data.items.filter(item=>item.type==='camera')) {
     const current=cameraValue(item,time);
     const {root}=item.visual;
@@ -310,7 +325,8 @@ function updateScene() {
 function plainScene(){return {...data,items:data.items.map(({visual,tag,...item})=>structuredClone(item))};}
 function recoverSafeScene(){
  const existing=new Map(data.items.map(i=>[i.id,i]));
- for(const item of data.items)if(!safeScene.items.some(i=>i.id===item.id)){scene.remove(item.visual.root);item.tag?.remove();}
+ for(const item of data.items)if(!safeScene.items.some(i=>i.id===item.id)){if(['model','block'].includes(item.kind))dispose(item.visual.root);
+  scene.remove(item.visual.root);item.tag?.remove();}
  data={...safeScene,items:safeScene.items.map(saved=>{const old=existing.get(saved.id);if(old){const {visual,tag}=old;return {...structuredClone(saved),visual,tag};}const item=structuredClone(saved);mount(item);return item;})};
  if(!get(currentId))currentId=data.items[0].id;
  time=safeTime;playing=false;iconButton($('play'),'play','播放');updateScene();
@@ -1091,6 +1107,7 @@ function frame(now) {
   positionPins();
   updateJointHandles();
   filmCamera.updateMatrixWorld();
+  floor.visible=!data.backdrop?.blueprint&&!data.backdrop?.belowGround;
   grid.visible=pathGuide.visible=transform.getHelper().visible=false;
   for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=false;
   renderStyle(data,()=>{
@@ -1271,8 +1288,10 @@ function actorThumbnail(type){
 
 function showPanel(panel){
   library.hidden=!panel;
+  $('prop-actions').hidden=panel!=='props';
   editor?.panel(panel);
   $('backdrop-panel').hidden=panel!=='backdrop';
+  if(panel==='backdrop')blender.checkConnection();
   if(panel && innerWidth<=1120)closeInspector();
   if(panel && innerWidth<1500 && !(panel==='cameras'&&innerWidth>=700) && (innerWidth<860||!['lighting','movement'].includes(panel)))chatPanel?.close();
   $('scene-panel').hidden=panel!=='scene';$('asset-panel').hidden=!['actors','props'].includes(panel);$('camera-panel').hidden=panel!=='cameras';$('media-panel').hidden=panel!=='media';
@@ -1318,10 +1337,11 @@ function addAsset(kind,isActor){
  data.items.push(item);mount(item);currentId=id;lists();setInspector('properties');$('focus').click();save();
 }
 function changeBody(item,type){
- item.bodyType=type;scene.remove(item.visual.root);item.tag?.remove();mount(item);select(item.id);lists();
+ item.bodyType=type;if(['model','block'].includes(item.kind))dispose(item.visual.root);
+  scene.remove(item.visual.root);item.tag?.remove();mount(item);select(item.id);lists();
 }
 function serialize(){return JSON.stringify({...data,items:data.items.map(({visual,tag,...item})=>item)});}
-function restore(raw){
+function validateProject(raw){
  const next=JSON.parse(raw);
  if(!Array.isArray(next.items)||!next.items.length||next.items.length>100||!next.items.some(i=>i.type==='camera'))throw Error('工程必须包含机位，且对象不超过100个');
  const finiteArray=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
@@ -1343,18 +1363,27 @@ function restore(raw){
   }
   if(item.rotation&&!finiteArray(item.rotation,3)||item.scale&&(!finiteArray(item.scale,3)||item.scale.some(n=>n<=0)))throw Error('变换数据不正确');
   if(item.type==='actor'&&(!(item.bodyType in bodyTypes)||!(item.pose in poseNames)))throw Error('人物格式不正确');
-  if(item.type==='prop'&&!(item.kind in propNames))throw Error('未知道具');
+  if(item.type==='prop'&&!Object.hasOwn(propNames,item.kind)&&item.kind!=='block'&&!(item.kind==='model'&&/^[a-f0-9]{64}$/.test(item.hash)))throw Error('未知道具');
   if(item.shotPlan&&(item.type!=='camera'||typeof item.shotPlan!=='string'||!Array.isArray(item.clips)||typeof (item.shotIntro??'')!=='string'))throw Error('分镜机位格式错误');
   if(item.type==='camera'&&(!Number.isFinite(item.focal)||item.focal<=0||!Array.isArray(item.keys)||!item.keys.every(k=>Number.isFinite(k.time)&&Number.isFinite(k.focal)&&finiteArray(k.pos,3))))throw Error('机位格式不正确');
  }
+ if(next.lighting!=null&&(!next.lighting||typeof next.lighting!=='object'||Array.isArray(next.lighting)||
+    Object.entries(next.lighting).some(([k,v])=>!['key','fill','exposure'].includes(k)||!Number.isFinite(v)||v<.1||v>3)))throw Error('光照参数无效');
  if(next.backdrop){
    const asset=next.backdrop;
+   if(asset.blueprint)asset.blueprint=validateBlueprint(asset.blueprint);
    if(typeof asset.name!=='string'||(asset.layout?!validLayout(asset.layout):!(/^[a-f0-9]{64}$/).test(asset.hash))||!finiteArray([asset.scale,asset.angle,asset.x,asset.y,asset.z],5)||asset.scale<=0)throw Error('场景参数无效');
  }
  if(!sizes[next.aspect]||!next.items.some(i=>i.id===next.camera&&i.type==='camera'))throw Error('画幅或主机位无效');
+ return next;
+}
+function restore(raw){
+ const next=validateProject(raw);
+ safeShapes=null;
  seek(0);safeScene=null;selectedClip=null;if(routeDraft)endRoute(false);transform.detach();
- for(const item of data.items){scene.remove(item.visual.root);item.tag?.remove();}
- data=next;lastRange=null;syncBackdrop();currentId=data.items[0].id;data.items.forEach(mount);$('aspect').value=data.aspect;resizeFilm();lists();
+ for(const item of data.items){if(['model','block'].includes(item.kind))dispose(item.visual.root);
+  scene.remove(item.visual.root);item.tag?.remove();}
+ data=next;lastRange=null;syncBackdrop();currentId=data.items[0].id;data.items.forEach(item=>mount(item));$('aspect').value=data.aspect;resizeFilm();lists();
 }
 function historyStep(delta){
  const next=historyIndex+delta;if(next<0||next>=history.length||recorder)return;
@@ -1443,11 +1472,11 @@ function initializeEditor(){
  $('duplicate').onclick=()=>{const old=active();const {visual,tag,...plain}=old;const item=structuredClone(plain);item.id=crypto.randomUUID();for(const c of item.clips||[]){c.id=crypto.randomUUID();delete c.cut;}item.name+=' 副本';item.pos[0]+=1.3;delete item.drawnPath;item.path=item.path.map(p=>[p[0]+1.3,p[1],p[2]]);item.locked=false;data.items.push(item);mount(item);currentId=item.id;lists();save();};
  $('delete').onclick=()=>{
   const item=active();if(item.locked)return;if(item.type==='camera'&&data.items.filter(i=>i.type==='camera').length===1){setStatus('至少保留一个机位。');return;}
+  if(['model','block'].includes(item.kind))dispose(item.visual.root);
   scene.remove(item.visual.root);item.tag?.remove();data.items=data.items.filter(i=>i!==item);for(const i of data.items){if(i.attached===item.id)i.attached=null;if(i.aim===item.id)i.aim='';}
   if(data.camera===item.id)data.camera=data.items.find(i=>i.type==='camera').id;currentId=data.items[0].id;lists();save();
  };
- $('export-project').onclick=()=>{const blob=new Blob([serialize()],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='导演台工程.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setStatus('工程已导出为 JSON，可继续编辑；截图是 PNG，录像是 MP4 / WebM。');};
- $('import-project').onclick=()=>$('project-file').click();$('project-file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5e6)throw Error('工程文件过大');restore(await file.text());save();setStatus('工程已打开。');}catch(error){setStatus('无法打开：'+error.message);}e.target.value='';};
+ $('export-project').onclick=()=>{const blob=new Blob([serialize()],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=projectName+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setStatus('工程已导出为 JSON，可继续编辑；截图是 PNG，录像是 MP4 / WebM。');};
  $('help').onclick=()=>window.open(new URL('../guide/',document.baseURI),'_blank','noopener');
  function actorMenu(event,part){
    const menu=$('context-menu');menu.replaceChildren();
@@ -1642,12 +1671,27 @@ function applyPlan({camera,shots,text,intro,replaceIds=[]}){
     if(count)conflicts.push(item.name+'（'+count+' 段）');
     changes.set(item,[...retained,...added].sort((a,b)=>a.start-b.start));
   }
-  if(conflicts.length&&!confirm('将替换已有完整运镜片段：'+conflicts.join('、')+'。继续写入？可撤销。'))return;
+  const cast=stagePerformance(data.items.filter(item=>item.type==='actor'),shots,intro);
+  for(const [actor,patch] of cast){
+    const prior=actor.clips||[];
+    const additions=[...patch.clips,...(patch.routeClips||[])];
+    const retained=prior.filter(c=>!additions.some(next=>c.start<next.start+next.length-1e-8&&next.start<c.start+c.length-1e-8));
+    if(prior.length!==retained.length||actor.path.length>1||actor.holdAt!=null)
+      conflicts.push(actor.name+'（已有路线或重叠动作）');
+    patch.clips=[...retained,...patch.clips].sort((a,b)=>a.start-b.start);
+  }
+  if(conflicts.length&&!confirm('将替换已有片段：'+conflicts.join('、')+'。继续写入？可撤销。'))return;
   seek(0);
   for(const [item,clips] of changes){
     item.clips=clips;
     if(incoming.has(item)){item.shotPlan=text;item.shotIntro=intro;}
     if(!clips.length){delete item.shotPlan;delete item.shotIntro;}
+  }
+  for(const [actor,patch] of cast){
+    delete actor.holdAt;
+    delete actor.headingOffset;
+    if(patch.path){delete actor.drawnPath;}
+    Object.assign(actor,patch);
   }
   currentId=camera.id;data.camera=camera.id;
   $('events').hidden=true;$('tracks').hidden=false;
@@ -1655,7 +1699,7 @@ function applyPlan({camera,shots,text,intro,replaceIds=[]}){
   selectedClip=null;showPanel(null);closeInspector();$('timeline').hidden=false;
   lists();save();resizeStage();switchView(true);seek(cuts[0].start);play();
   $('tracks').querySelector('.track[data-camera-active]')?.scrollIntoView({block:'nearest'});
-  setStatus((incoming.size>1?incoming.size+' 个机位自动切换':camera.name)+' · 已写入 '+cuts.length+' 段运镜，可撤销');
+  setStatus((incoming.size>1?incoming.size+' 个机位自动切换':camera.name)+' · 已写入 '+cuts.length+' 段运镜'+(cast.size?'、'+cast.size+' 人动作':'')+'，可撤销');
 }
 function initWorkspace(){
   initSnapshots();
@@ -1667,6 +1711,41 @@ function initWorkspace(){
     $('event-toggle').textContent=$('events').hidden?'事件':'切回轨道';
   };
   iconButton(document.querySelector('[data-panel=backdrop]'),'window','场景',true);
+  function insertProp(name,model){
+    const width=model?new T.Box3().setFromObject(model.group).getSize(new T.Vector3()).x:1;
+    const right=data.items.filter(item=>item.type!=='camera'&&!item.hidden).map(item=>
+      Math.max(item.pos[0]+.5,new T.Box3().setFromObject(item.visual.root).max.x));
+    const x=Math.max(orbit.target.x,...right.map(v=>v+.4+width/2));
+    const item=entity(crypto.randomUUID(),name,'prop',[x,0,orbit.target.z],
+      model?{kind:'model',hash:model.hash}:{kind:'block'});
+    data.items.push(item);mount(item,model?.group);currentId=item.id;
+    lists();$('focus').click();openDetails();
+    if(model){
+      const bounds=new T.Box3().setFromObject(model.group);
+      const radius=bounds.getSize(new T.Vector3()).length()*.5;
+      orbit.target.copy(bounds.getCenter(new T.Vector3()));
+      sceneCamera.position.copy(orbit.target).addScaledVector(new T.Vector3(3,2,5).normalize(),Math.max(2,radius*2.6));
+      orbit.update();
+    }
+    save();
+    setStatus(name+' 已添加到道具图层');
+  }
+  $('create-prop').onclick=()=>insertProp('方块');
+  $('import-prop').onclick=()=>$('prop-file').click();
+  $('prop-file').onchange=async event=>{
+    const file=event.target.files[0];event.target.value='';if(!file)return;
+    const project=data;
+    $('import-prop').disabled=true;
+    try{
+      const model=await importProp(file,setStatus);
+      if(project!==data){dispose(model.group);return setStatus('工程已更改，请重新导入');}
+      insertProp(file.name.replace(/\.(glb|blend)$/i,''),model);
+    }catch(error){setStatus('道具导入失败，'+error.message);}
+    finally{$('import-prop').disabled=false;}
+  };
+  $('create-scene').onclick=()=>$('new-white-scene').click();
+  $('create-scene').prepend(icon('lighting'));
+  $('import-scene').prepend(icon('folder'));
   $('import-scene').onclick=()=>$('scene-file').click();
   for(const [kind,title] of [['lighting','光效'],['movement','运镜']])iconButton(document.querySelector('[data-panel='+kind+']'),kind,title,true);
   iconButton($('pencil'),'pencil','画笔',true);
@@ -1687,7 +1766,7 @@ function initWorkspace(){
   });
   const suggestions=$('suggestions');
   suggestions.textContent='对话示例 · 点击填入';
-  for(const example of ['怎么用运镜表现角色 A 的紧张感？','让角色 A 用 4 秒走到角色 B 面前','让角色 B 挥手，然后坐下','@机位1@弧形环绕@5s','0–3秒 窗边柔光，缓慢推进；3–6秒 固定镜头']){
+  for(const example of ['生成咖啡馆白模，左侧长吧台，右侧三扇拱窗，后方楼梯通向夹层','怎么用运镜表现角色 A 的紧张感？','让角色 A 用 4 秒走到角色 B 面前','让角色 B 挥手，然后坐下','@机位1@弧形环绕@5s','0–3秒 窗边柔光，缓慢推进；3–6秒 固定镜头']){
     const b=document.createElement('button');
     b.type='button';b.textContent=example;
     b.onclick=()=>{suggestions.hidden=true;editor.fillExample(example);};
@@ -1714,16 +1793,35 @@ function initWorkspace(){
     }
   };
   chatPanel=setupDialogue({editor,
+    frameBridge({at:[x,y,z]=[0,0,0],yaw=0,length,rise}){
+      switchView(false);
+      const a=yaw*Math.PI/180,d=length*1.28/Math.min(1.85,sceneCamera.aspect);
+      orbit.target.set(x,z-rise*.28,-y);
+      sceneCamera.position.set(x+Math.sin(a)*d,z+d*.16,-y+Math.cos(a)*d);
+      orbit.update();
+    },
     preparePanel(){
       if(!inspector.hidden)closeInspector();
       if(innerWidth<1500&&!library.hidden&&($('camera-panel').hidden||innerWidth<700))showPanel(null);
     },
+    async applyFeedback({lighting,blueprint}){
+      if(recorder||routeDraft)throw Error('录制或画线中，暂未应用修改。');
+      if(playing)seek(time);
+      if(blueprint){
+        await blender.ready();
+        await blender.buildAI(blueprint,{lighting,preserve:true});
+      }else{
+        data.lighting=lighting;
+        save();
+      }
+    },
     execute:runCommand, notify:setStatus,
+    blender,
     pauseForDirection:text=>{
       if(playing&&!recorder&&/找|走|跑|靠近|抱|面前|来到/.test(text))seek(time);
     },
     context:()=>({
-      selected:active().name,backdrop:data.backdrop?.layout||data.backdrop?.name,clay:!!data.clay,poses:Object.values(poseNames),
+      selected:active().name,lighting:data.lighting,backdrop:data.backdrop?.blueprint||data.backdrop?.layout||data.backdrop?.name,clay:!!data.clay,poses:Object.values(poseNames),
       items:data.items.filter(i=>!i.hidden).map(i=>({name:i.name,type:i.type,position:i.pos,held:i.holdAt!=null,locked:i.locked,path:!!i.path.length,pose:i.pose,rotation:i.rotation}))
     })
   });
@@ -1740,7 +1838,6 @@ function runCommand(text,original=text){
   if(recorder||routeDraft)throw Error('请先结束绘制或录制');
   if(/^(?:切换到?|开启|打开|显示|使用)?白模(?:模式)?$/.test(text))return setClay(true);
   if(/^(?:(?:切换到?|恢复)?(?:原色|彩色)|(?:关闭|退出)白模)(?:模式)?$/.test(text))return setClay(false);
-  if(planScene(text))return;
   if(text==='撤销')return historyStep(-1);
   if(text==='播放')return playTimeline();
   if(text==='暂停')return seek(time);
@@ -1822,8 +1919,65 @@ function runCommand(text,original=text){
 }
 
 const {sync:syncBackdrop,load:loadBackdrop,generate}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
-const planScene=setupBlender({openPanel:()=>showPanel('backdrop'),notify:setStatus,
-  generate:(layout,clay)=>{seek(time);if(clay!=null)data.clay=clay;generate(layout);},load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
+const blender=setupBlender({notify:setStatus,
+  generate:layout=>{seek(time);generate(layout);},load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
 syncBackdrop();
 initializeEditor();initializeIcons();initWorkspace();resizeStage();resizeFilm();lists();draftUi();save();
-transform.detach();stage.classList.add('idle');requestAnimationFrame(frame);
+transform.detach();stage.classList.add('idle');
+projects({base,validate:validateProject,busy:()=>!!recorder,checkpoint:rememberWorkspace});
+if(existing){
+  if(!data.items.some(item=>item.type==='actor'))updateModelStatus();
+  try{
+    const view=JSON.parse(localStorage.getItem(key+'.view'));
+    if(view)resumeWorkspace(view);
+  }catch(error){console.warn(error);setStatus('已打开工程，部分界面状态未能恢复。');}
+  // Keep undo/redo within this tab only. Ignore it if another tab changed the project.
+  try{
+    const prior=JSON.parse(sessionStorage.getItem(key+'.undo'));
+    if(prior?.entries?.[prior.index]===history[0]&&history.length===1){
+      history=prior.entries;historyIndex=prior.index;
+      $('undo').disabled=historyIndex<=0;$('redo').disabled=historyIndex>=history.length-1;
+    }
+  }catch{}
+  window.addEventListener('pagehide',()=>{
+    rememberWorkspace();
+    try{
+      const start=Math.max(0,historyIndex-15);
+      const snapshot=JSON.stringify({entries:history.slice(start,historyIndex+6),index:historyIndex-start});
+      if(snapshot.length<750000)sessionStorage.setItem(key+'.undo',snapshot);
+    }catch{}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberWorkspace();});
+  setInterval(()=>{if(!document.hidden)rememberWorkspace();},2000);
+  requestAnimationFrame(frame);
+}
+function rememberWorkspace(){
+  if(!existing)return;
+  const view={position:sceneCamera.position.toArray(),target:orbit.target.toArray(),time,cameraMode,
+    currentId,selectedClip,gizmoMode,idle:stage.classList.contains('idle'),
+    panel:library.hidden?null:document.querySelector('[data-panel][aria-pressed=true]')?.dataset.panel,
+    tab:inspector.hidden?null:inspectorTab,timeline:!$('timeline').hidden,events:!$('events').hidden,
+    draft:editor.snapshot(),chat:chatPanel.snapshot(),routeDraft,blender:$('blender-tools').open};
+  try{
+    const value=JSON.stringify(view);
+    if(localStorage.getItem(key+'.view')!==value)localStorage.setItem(key+'.view',value);
+  }catch{setStatus('浏览器存储空间不足，请导出工程备份。');}
+}
+function resumeWorkspace(view){
+  if(get(view.currentId))currentId=view.currentId;
+  seek(view.time);selectedClip=view.selectedClip;
+  sceneCamera.position.fromArray(view.position);orbit.target.fromArray(view.target);orbit.update();
+  $('blender-tools').open=view.blender;
+  document.querySelector('[data-mode="'+view.gizmoMode+'"]')?.click();
+  switchView(view.cameraMode);select(currentId);showPanel(view.panel);
+  if(view.tab){inspector.hidden=false;setInspector(view.tab);}
+  if(view.idle){transform.detach();stage.classList.add('idle');}
+  $('timeline').hidden=!view.timeline;
+  if(view.events&&$('events').hidden)$('event-toggle').click();
+  tracks();editor.resume(view.draft);chatPanel.resume(view.chat);
+  if(view.routeDraft?.id===currentId){
+    beginRoute();
+    if(routeDraft){routeDraft={...view.routeDraft,pointer:null};draftUi();}
+  }
+  resizeStage();
+}

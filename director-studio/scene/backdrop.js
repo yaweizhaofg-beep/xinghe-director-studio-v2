@@ -67,8 +67,9 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     $('download-scene').hidden=!!asset?.layout;
     if(asset?.layout)for(const field of ['kind','width','depth','rows'])$('build-'+field).value=asset.layout[field];
     grid.visible=!group;
-    $('backdrop-name').textContent=asset?.name||'未导入场景';
+    $('backdrop-name').textContent=asset?.name||'空白片场';
     $('backdrop-options').hidden=!asset;
+    if(!asset)$('backdrop-options').open=false;
     if(asset){
       for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
       place(asset);
@@ -94,9 +95,13 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     const file=event.target.files[0];
     event.target.value='';
     if(!file)return;
-    try{await load(file,file.name);}catch(error){notify('导入失败：'+error.message);}
+    const token=++revision;
+    try{
+      const model=await modelFile(file,notify);
+      if(token===revision)await load(model,model.name);
+    }catch(error){notify('导入失败：'+error.message);}
   };
-  async function load(file,name){
+  async function load(file,name,blueprint,options={}){
     const token=++revision;
     notify('正在读取 '+name);
     const buffer=await file.arrayBuffer();
@@ -105,9 +110,14 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     const group=await decode(buffer);
     try{await storeAsset(id,file);}catch{dispose(group);throw Error('浏览器空间不足，无法保存场景');}
     if(token!==revision){dispose(group);throw Error('已切换场景');}
-    const previous=$('retain-placement').checked?project().backdrop:null;
+    const previous=(options.preserve||$('retain-placement').checked)?project().backdrop:null;
     const asset={x:0,y:0,z:0,scale:1,angle:0,...previous,hash:id,name};
     delete asset.layout;
+    asset.belowGround=new T.Box3().setFromObject(group).min.y<-.25;
+    if(blueprint)asset.blueprint=blueprint;
+    else delete asset.blueprint;
+    if(blueprint&&!options.preserve)project().clay=true;
+    if(options.lighting)project().lighting=options.lighting;
     project().backdrop=asset;
     display(group,asset);save();notify('已载入 '+name+'，可在场景面板调节位置和比例');
   }
@@ -158,10 +168,49 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     const layout={kind,width,depth,rows},group=buildLayout(layout);
     const previous=$('retain-placement').checked?project().backdrop:null;
     const asset={x:0,y:0,z:0,scale:1,angle:0,...previous,layout,name:templates[kind]};
-    delete asset.hash;
+    delete asset.hash;delete asset.blueprint;delete asset.belowGround;
     revision++;project().backdrop=asset;
     display(group,asset);save();
     notify(asset.name+' · '+width+' × '+depth+' 米 · '+rows+' 排，可撤销');
   }
   return {sync,load,generate};
 }
+
+async function modelFile(file,notify){
+  if(file.size>128*1024*1024)throw Error('模型不能超过 128 MB。');
+  if(/\.glb$/i.test(file.name))return file;
+  if(!/\.blend$/i.test(file.name))throw Error('请使用 .blend 或 .glb 文件。');
+  if(!['http://127.0.0.1:8764','http://localhost:8764'].includes(location.origin))
+    throw Error('直接导入 .blend 需要本地版，当前页面请导入 GLB。');
+  notify('本机 Blender 正在转换 '+file.name);
+  let response;
+  try{
+    response=await fetch('http://127.0.0.1:8765/convert',{
+      method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:AbortSignal.timeout(115000)
+    });
+  }catch{throw Error('请启动最新版 Blender 联动服务，或在 Blender 中导出 GLB 后导入。');}
+  if(!response.ok)throw Error(await response.text()||'请更新 Blender 联动服务。');
+  return new File([await response.blob()],file.name.replace(/\.blend$/i,'.glb'),{type:'model/gltf-binary'});
+}
+function propGeometry(group){
+  const bounds=new T.Box3().setFromObject(group);
+  const center=bounds.getCenter(new T.Vector3());
+  group.position.set(-center.x,-bounds.min.y,-center.z);
+  return group;
+}
+export async function importProp(file,notify){
+  const model=await modelFile(file,notify);
+  const bytes=await model.arrayBuffer();
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  const group=propGeometry(await decode(bytes));
+  try{await storeAsset(hash,model);}catch{dispose(group);throw Error('本机模型存储空间不足。');}
+  return {hash,group};
+}
+export async function mountProp(root,hash){
+  const stored=await storeAsset(hash);
+  if(!stored)throw Error('本机未找到道具模型，请重新导入。');
+  const group=propGeometry(await decode(await stored.arrayBuffer()));
+  if(root.parent)root.add(group);else dispose(group);
+}
+export {dispose};

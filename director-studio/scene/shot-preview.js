@@ -39,18 +39,19 @@ export function sceneLighting(scene){
   const fill=scene.children.find(o=>o.isHemisphereLight);
   const [key,rim]=scene.children.filter(o=>o.isDirectionalLight);
   const original=[fill,key,rim].map(o=>o.clone());
-  let previous;
-  return id=>{
-    if(id===previous)return;
-    previous=id;
+  let previous,previousFill,previousKey;
+  return (id,{fill:ambientScale=1,key:keyScale=1}={})=>{
+    if(id===previous&&ambientScale===previousFill&&keyScale===previousKey)return;
+    previous=id;previousFill=ambientScale;previousKey=keyScale;
     if(!Object.hasOwn(lights,id)){
       [fill,key,rim].forEach((o,i)=>{
         o.position.copy(original[i].position);o.color.copy(original[i].color);o.intensity=original[i].intensity;
       });
+      key.intensity*=keyScale;fill.intensity*=ambientScale;
       return;
     }
     const [,,pos,color,power,ambient,edge,edgeColor=0xc8ddff]=lights[id];
-    key.position.fromArray(pos);key.color.set(color);key.intensity=power;
-    fill.intensity=ambient;rim.intensity=edge;rim.color.set(edgeColor);
+    key.position.fromArray(pos);key.color.set(color);key.intensity=power*keyScale;
+    fill.intensity=ambient*ambientScale;rim.intensity=edge;rim.color.set(edgeColor);
   };
 }

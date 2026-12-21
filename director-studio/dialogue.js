@@ -1,8 +1,10 @@
+import {sceneFeedback} from './scene/feedback.js';
+import {sceneIntent,validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
 
-import {catalog,chat} from './xinghe-text.js?v=20261219a';
-export function setupDialogue({execute,context,notify,editor,preparePanel,pauseForDirection}){
+import {catalog,chat} from './xinghe-text.js?v=fix1';
+export function setupDialogue({execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
   const form=$('command'),home=document.createComment('stage composer');
@@ -63,12 +65,12 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     $('auto-line').hidden=!enabled;
     $('model-open').textContent=enabled?selected.model:'选模型';
     $('model-open').title=enabled?selected.route+' / '+selected.model:'选择星核文本模型';
-    status.textContent=enabled?'发送时将提交场景摘要和近期对话，按星核积分计费。':'选择模型后可与 AI 导演对话。分镜编排和预演可直接使用。';
+    status.textContent=enabled?'发送时将提交场景摘要和近期对话，按星核积分计费。':'选好模型后，点 ＋ 或直接描述要用 Blender 搭建的白模。';
     if(log.childElementCount)message('system',enabled?'已启用 '+selected.model+'，新对话从这里开始。':'已断开模型连接。',false);
   }
   async function service(payload){
     const result=await fetch(directorEndpoint,{method:payload?'POST':'GET',credentials:'omit',redirect:'error',
-      headers:payload?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(95000),
+      headers:payload?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(payload?.blender?315000:95000),
       body:payload?JSON.stringify(payload):undefined});
     const data=await result.json();
     if(!result.ok)throw Error(data.error||'导演服务连接失败');
@@ -134,9 +136,63 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     try{localStorage.removeItem(store);}catch{}
     state();modal.close();notify('已清除文本模型配置');
   };
-  async function ask(payload){
+  async function ask(payload,progress){
     const {key,route,model}=selected;
-    return shared?service({...payload,route,model}):chat({key,route,model},payload);
+    return shared?service({...payload,route,model}):chat({key,route,model},payload,progress);
+  }
+  const mode=$('blender-mode'),placeholder=input.placeholder;
+  function sceneMode(enabled){
+    mode.hidden=!enabled;
+    input.placeholder=enabled?'描述空间、方位和陈设，例如左侧吧台、右侧拱窗的咖啡馆':placeholder;
+    input.focus({preventScroll:true});
+  }
+  mode.onclick=()=>sceneMode(false);
+  $('new-white-scene').onclick=()=>{
+    $('skill-menu').hidden=true;$('skill-add').ariaExpanded='false';
+    show();sceneMode(true);
+  };
+  $('bridge-example').onclick=()=>{
+    $('skill-menu').hidden=true;$('skill-add').ariaExpanded='false';
+    if(pending)return;
+    show();sceneMode(false);
+    const line=message('system','江南石拱桥 · 本机 Blender 示例，无需模型。桥长 28 米，跨度 16 米，高 5 米。生成后替换布景，保留角色与机位，可撤销。',false);
+    const controls=document.createElement('form');
+    controls.className='bridge-controls';
+    controls.innerHTML='<label>桥宽 <input type="number" min="1.5" max="8" step="0.1" value="4" required> 米</label><button>生成白模</button>';
+    line.after(controls);received();
+    controls.onsubmit=async event=>{
+      event.preventDefault();
+      if(pending)return;
+      const check=version,scene=context(),button=controls.querySelector('button');
+      const waiting=document.createElement('div');
+      waiting.className='chat-wait';
+      pending=send.disabled=button.disabled=true;
+      try{
+        const response=await fetch(new URL('./examples/jiangnan.json',import.meta.url));
+        if(!response.ok)throw Error('示例加载失败');
+        const plan=await response.json();
+        plan.ops[0].width=controls.querySelector('input').valueAsNumber;
+        await blender.ready();
+        await renderScene(validateBlueprint(plan),scene,check,waiting);
+      }catch(error){if(check===version)message('system',error.message,false);}
+      finally{pending=send.disabled=button.disabled=false;}
+    };
+  };
+  async function renderScene(blueprint,scene,check,waiting){
+    if(check!==version||JSON.stringify(scene)!==JSON.stringify(context()))throw Error('场景或模型已改变，请重新发送。');
+    waiting.textContent='Blender 正在建模并导出 GLB';
+    log.append(waiting);received();
+    const started=Date.now();
+    const elapsed=setInterval(()=>{waiting.textContent='Blender 正在建模并导出 GLB · '+Math.floor((Date.now()-started)/1000)+' 秒';},1000);
+    try{
+      await blender.buildAI(blueprint);
+      if(check!==version)return;
+      const bridge=blueprint.ops?.find(o=>o.op==='bridge');
+      if(bridge)frameBridge(bridge);
+      const count=(blueprint.ops?.length||0)+blueprint.parts.reduce((sum,p)=>sum+(p[9]??1),0);
+      message('assistant','Blender 已生成「'+blueprint.name+'」 · '+blueprint.width+' × '+blueprint.depth+' 米，'+count+' 个部件。可继续描述修改，或点顶部撤销。');
+      if(!input.value)sceneMode(false);
+    }finally{clearInterval(elapsed);waiting.remove();}
   }
   toggle.onclick=()=>{
     if(!panel.hidden)return close();
@@ -163,13 +219,42 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
       message('system','已同步时间轴\n'+summary,false);
       input.focus({preventScroll:true});return;
     }
+    const scene=context();
+    const fix=!plan&&sceneFeedback(text,scene);
+    if(fix){
+      const check=version;
+      message('user',text,false);
+      input.value='';editor.paint();
+      const run=async button=>{
+        if(pending)return;
+        if(button)button.disabled=true;
+        const waiting=document.createElement('div');
+        waiting.className='chat-wait';
+        waiting.textContent=fix.blueprint?'Blender 正在调整现有布景':'正在调整光照';
+        log.append(waiting);received();pending=send.disabled=true;
+        try{
+          if(check!==version||JSON.stringify(scene)!==JSON.stringify(context()))throw Error('场景已变化，未应用旧修改。');
+          await applyFeedback(fix);
+          if(check===version)message('assistant',fix.summary+'。可在顶部撤销。',false);
+        }catch(error){
+          if(check===version)message('system',error.message,false);
+          if(!input.value){input.value=text;editor.paint();}
+          if(button)button.disabled=false;
+        }finally{waiting.remove();pending=send.disabled=false;}
+      };
+      if($('auto-run').checked)return run();
+      const button=document.createElement('button');
+      button.textContent='确认调整当前场景';button.onclick=()=>run(button);
+      log.append(button);received();return;
+    }
+    const build=!plan&&(!mode.hidden||sceneIntent(text,scene.backdrop?.parts));
     if(!selected&&!plan){
-      message('system','消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
+      message('system',build?'请先点「选模型」启用文本模型，随后发送描述。AI 规划空间，Blender 建模并回传。':'消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
       return;
     }
     if(selected&&text.length>1000)return message('system','展开预设后超过 1000 字，请分次发送。',false);
-    if(selected)pauseForDirection(text);
-    const payload={text,history:history.slice(),scene:context()};
+    if(selected&&!build)pauseForDirection(text);
+    const payload={text,history:history.slice(),scene,blender:build};
     const check=version;
     message('user',text,!!selected);input.value='';editor.paint();input.focus({preventScroll:true});
     if(plan){
@@ -180,16 +265,63 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
       }
     }
     const waiting=document.createElement('div');
-    waiting.className='chat-wait';waiting.textContent='AI 导演正在回复';
+    waiting.className='chat-wait';waiting.textContent=build?'正在检查 Blender 联动':'AI 导演正在回复';
     log.append(waiting);received();
     pending=true;send.disabled=true;
     try{
-      const result=await ask(payload);
+      if(build){
+        await blender.ready();
+        if(check!==version)return;
+        waiting.textContent='AI 正在规划空间与道具';
+      }
+      const started=Date.now(),info={};
+      const tick=()=>{
+        waiting.textContent='AI 正在规划场景 · '+Math.floor((Date.now()-started)/1000)+' 秒'+(info.chars?' · 已接收 '+info.chars+' 字':'');
+      };
+      const timer=build?setInterval(tick,1000):null;
+      let result;
+      try{
+        result=await ask(payload,update=>{
+          Object.assign(info,update);
+          if(check===version&&update.task)status.textContent='任务 '+update.task+' · 按星核积分计费';
+        });
+      }finally{clearInterval(timer);}
       if(check!==version)return;
       waiting.remove();
       if(result.task)status.textContent='任务 '+result.task+' · 按星核积分计费';
       if(plan)return message('assistant',result?.reply||'已保留分镜，可写入时间轴预演。');
+      if(result?.blueprint){
+        const blueprint=validateBlueprint(result.blueprint);
+        const skipped=result.warnings?.length;
+        const partial=result.truncated===true;
+        if(partial){
+          const count=blueprint.parts.length+(blueprint.ops?.length||0);
+          message('system','模型输出达到上限，已保留 '+count+' 组完整构件，末尾内容可能缺失。当前场景未改变。可先用这些构件生成，不会再次调用 AI。'+(result.ref||''),false);
+        }
+        if(skipped)message('system','以下构件未通过检查，当前布景未改变。可以跳过这些构件生成其余部分，无需再次调用模型。\n'+result.warnings.join('\n'),false);
+        let retry=false;
+        if(!partial&&!skipped&&build&&$('auto-run').checked){
+          try{await renderScene(blueprint,scene,check,waiting);return;}
+          catch(error){
+            if(check!==version)return;
+            message('system',error.message+' 搭建单已保留，可在此重试 Blender，无需再次调用 AI。',false);
+            retry=true;
+          }
+        }
+        message('assistant','将用 Blender 搭建「'+blueprint.name+'」，替换当前布景，保留人物和机位。');
+        const run=document.createElement('button');
+        run.textContent=retry?'仅重试 Blender':partial?'用已保留的构件生成':skipped?'跳过 '+skipped+' 组并生成其余布景':'确认用 Blender 生成';
+        run.onclick=async()=>{
+          if(pending)return;
+          pending=true;run.disabled=send.disabled=true;
+          try{await blender.ready();await renderScene(blueprint,scene,check,waiting);}
+          catch(error){message('system',error.message,false);run.disabled=false;}
+          finally{pending=false;send.disabled=false;}
+        };
+        log.append(run);received();return;
+      }
       if(typeof result?.reply==='string'&&!result.command)return message('assistant',result.reply);
+      if(build)throw Error('模型未返回 Blender 搭建数据，原布景已保留，请重试。');
       if(typeof result?.command!=='string'||!result.command.trim()||result.command.length>1000)throw Error('未获得可执行的指令');
       const command=result.command.trim();
       if(JSON.stringify(payload.scene)!==JSON.stringify(context()))throw Error('场景已改变，请重新发送');
@@ -215,5 +347,23 @@ export function setupDialogue({execute,context,notify,editor,preparePanel,pauseF
     }
   };
   state();
-  return {close};
+  return {close,
+    snapshot(){
+      const turns=[...log.querySelectorAll('.chat-turn')].slice(-60).map(turn=>({
+        role:turn.dataset.role,text:turn.querySelector('p').textContent,stamp:turn.querySelector('time').textContent,shot:turn.nextElementSibling?.shot
+      }));
+      return {turns,history,open:!panel.hidden,scene:!mode.hidden,scroll:log.scrollTop};
+    },
+    resume(saved){
+      for(const turn of saved.turns){
+        const line=message(turn.role,turn.text,false);
+        line.parentElement.querySelector('time').textContent=turn.stamp;
+        if(turn.shot)editor.output(log,turn.shot.plan,turn.shot.snapshot);
+      }
+      history.push(...saved.history);
+      if(saved.scene)sceneMode(true);
+      if(saved.open)show();
+      log.scrollTop=saved.scroll;
+    }
+  };
 }

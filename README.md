@@ -6,7 +6,15 @@
 
 [安装和使用](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/#blender) · [插件 ZIP](blender/xinghe-stage.zip)
 
-网页端见 `director-studio/scene/blender.js`，插件源码在 `blender/xinghe_stage/__init__.py`。更新插件后从仓库根目录运行 `cd blender && zip -X xinghe-stage.zip xinghe_stage/__init__.py`。ZIP 内保留插件目录。联动通过用户指定的本机文件夹交换参数与 GLB。搭建单仅接受 station、office、palace，宽 12–60 米、深 14–80 米、2–10 排。使用固定请求文件，每个文件夹同时供一个网页和一个 Blender 工程使用。
+macOS 可以双击「启动空间导演台.command」，浏览器打开后可以关闭终端。要在登录 Mac 后自动运行，可在仓库根目录执行一次 `/usr/bin/python3 -B server/mac_services.py login`。两个仅本机可访问的服务由当前用户的 launchd 管理。运行副本位于 `~/Library/Application Support/XingheDirector/runtime`。更新源代码后重新执行上述命令同步并重启服务。双击「停止空间导演台.command」可停止服务并取消登录启动，不清除浏览器内的工程。
+
+手动启动时，在仓库根目录的两个终端分别运行 `python3 -m http.server 8764 --bind 127.0.0.1` 和 `python3 blender/bridge.py`。用浏览器打开 http://127.0.0.1:8764/ ，选择文本模型，点「＋ → Blender 白模场景」描述空间。联动服务只在回环地址 8765 监听，只接受本地 8764 页面的请求。默认查找 PATH 中的 blender 或 macOS 的 Blender.app，可用环境变量 BLENDER_BIN 指定完整路径。不要把此服务暴露到公网。
+
+无需密钥即可点「＋ → 江南石拱桥示例」，改桥宽后生成。示例读取 [搭建单](director-studio/examples/jiangnan.json)，重新生成会替换当前布景。接入模型后可以说「把望月桥加宽到 5 米」，通过局部参数更新保留其他结构。模型可以组合路径扫掠、路径阵列、剖面旋转、多边形拉伸及多截面放样。Blender 插件支持选中参数对象修改属性后重建。
+
+在仓库根目录运行 `blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python tests/jiangnan.py -- ../outputs --preview` 可复测桥洞净空、桥顶标高、桥宽重建并导出工程、GLB 与渲染图。使用独立输出目录以免覆盖同名文件。
+
+在线部署可用文件夹联动。在 Blender 4.5 中安装 1.2.2 版插件，网页和插件选择相同的专用目录。插件更新后从仓库根目录运行 `cd blender && zip -X xinghe-stage.zip xinghe_stage/__init__.py xinghe_stage/freeform.py xinghe_stage/parametric.py`。每个文件夹同时供一个网页和一个 Blender 工程使用。AI 搭建单使用 freeform 类型，最多 100 组基础构件（展开后 320 件）和 64 组参数操作，另有几何复杂度限制。插件只执行内置几何操作。模型不会提供可执行代码。旧版三种模板的搭建单仍然兼容。
 
 ## 2.0 入口
 
@@ -41,7 +49,7 @@
 
 ## 白模与画布搭建
 
-- 生成白模办公室，宽16米，深24米，4排。继续输入「把排数改为5排」可局部改参数。网页生成办公室、车站大厅和宫殿正厅，参数保存在工程的 backdrop.layout。指定「用 Blender 搭建」才进入联动流程。
+- 用 Blender 搭建带拱窗的咖啡馆白模，左边吧台，后方是通向夹层的楼梯。可继续输入「把楼梯移到右边」。
 - scene/clay.js 在渲染时仅临时替换布景和道具表面，人物保留原色，保留原材质、操作手柄及路线。导出走同一次机位渲染。预演中途暂停可录制该时间区间，按当前工程重播，不缓存旧视频帧。
 - 时间轴动作的关节微调存入片段 pose。回归测试使用 node tests/layout.mjs、node tests/commands.mjs、node tests/cinematography.mjs 与 node tests/director-api.mjs。
 

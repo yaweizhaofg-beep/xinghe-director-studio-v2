@@ -1,0 +1,53 @@
+#projects{background:#1b1c23;color:#f4f4f6;border:1px solid #ffffff1f;border-radius:20px;width:min(480px,92vw);padding:30px;box-shadow:0 22px 80px #090a1070;max-height:92dvh;overflow:auto;margin:auto}
+#projects::backdrop{background:#090b11b8;backdrop-filter:blur(10px)}
+body:has(#projects.first[open]) > :is(header,main){visibility:hidden}
+#projects.first::backdrop{background:radial-gradient(ellipse at 50% 32%,#292933,#101116 74%)}
+.project-brand,.start-options,.start-actions{display:flex;align-items:center;gap:10px}
+.project-brand{font-size:13px;color:#afb0be}
+.project-brand img{width:109px}
+#project-close{margin-left:auto;font-size:20px;padding:0 6px}
+#projects h1{font-size:23px;margin:28px 0 16px}
+#project-name{width:100%;background:#121319;border:1px solid #41424e;border-radius:9px;padding:12px;color:inherit;font-size:14px}
+.start-options,.start-actions{margin-top:14px}
+.start-options label,.start-actions button,#recent-projects button,.model-actions button{border-radius:10px;padding:12px;flex:1;background:#282932;border:1px solid #ffffff12;cursor:pointer;color:#ececf2;font-size:14px;text-align:left}
+.start-options label:has(:checked),#projects button:hover,.model-actions button:hover{background:#382d29;border-color:#d18a55;color:#ffbe85}
+.start-options input{accent-color:#ffa75c;margin-right:7px;width:auto}
+.start-options small,.model-actions small{display:block;color:#aaabb8;font-size:12px;margin:6px 0 0 21px}
+.start-actions button{text-align:center}
+#projects .start-actions button[type=submit]{background:#ffa75c;color:#241912;font-weight:650}
+#projects h2{font-size:13px;color:#aeaeb9;margin:24px 0 10px}
+#recent-projects{display:grid;gap:6px;max-height:210px;overflow:auto}
+#recent-projects button{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+#recent-projects small{white-space:nowrap;color:#babac6}
+#project-error{color:#ffa75c}
+#project-list{display:block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffbd83}
+#project-list:after{content:' ⌄'}
+.model-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 18px}
+.model-actions button{font-size:13px;padding:10px 7px;text-align:center}
+.model-actions button:first-child,#create-prop{grid-column:1/-1}
+.model-actions button:first-child{color:#ffbc83;background:#ffa75c12;border:1px dashed #ffa75c70}
+.model-actions small{margin-left:0}
+@media(max-width:1220px){header .project-title,header strong{display:none}#project-list{max-width:110px}}
+@media(max-width:800px){header .logo,#import-project{display:none}header{gap:4px}#project-list{max-width:80px}#new-project{display:block}}
+
+#backdrop-panel .scene-action{display:flex;align-items:center;gap:11px;width:100%;padding:14px 12px;margin:0 0 9px;background:#272931;border:1px solid #393b46;border-radius:11px;text-align:left;font-size:14px;font-weight:600;color:#eeeef3;white-space:normal}
+#backdrop-panel .scene-action svg{width:20px;height:20px;flex:none}
+#backdrop-panel .scene-action small,#station small{display:block;font-size:12px;font-weight:400;margin-top:4px;color:#b4b7c4;line-height:1.45}
+#backdrop-panel #create-scene{background:#ffa75c;border-color:#ffb473;color:#2b190d}
+#backdrop-panel #create-scene small{color:#573419}
+#backdrop-panel .scene-action:hover,#station:hover{filter:brightness(1.12)}
+.scene-connection{display:flex;align-items:center;justify-content:space-between;color:#b6b9c7;font-size:12px;padding:1px 3px}
+#scene-ready:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#8a8d9e;margin-right:7px}
+#scene-ready[data-state=ready]:before{background:#82ddc4}
+#scene-ready[data-state=offline]:before{background:#ffb572}
+#backdrop-panel #scene-check{color:#ffbc86;font-size:12px;padding:5px}
+#backdrop-panel #scene-help{font-size:12px;padding:9px;background:#ffa75c0d;border-radius:7px;margin:4px 0;color:#f5c49b}
+.scene-current{margin:17px 0 12px;padding:16px 2px;border-block:1px solid #ffffff13}
+.scene-current small{color:#a8acbc;font-size:12px}
+.scene-current strong{display:block;margin-top:5px;font-size:15px;overflow-wrap:anywhere}
+#backdrop-options summary,#backdrop-panel #blender-tools summary{margin-top:10px;cursor:pointer;font-size:13px;color:#b9bdca}
+#backdrop-panel #station{display:block;width:100%;text-align:left;color:#e3e4ea;background:#25262f;border-radius:8px;padding:10px 12px}
+#backdrop-panel #blender-tools{border:0;padding:4px 2px}
+#blender-tools h3{font-size:13px;margin:18px 0 8px}
+#backdrop-panel #remove-scene{color:#efa49c}
+#backdrop-options button{font-size:12px;padding:6px}
