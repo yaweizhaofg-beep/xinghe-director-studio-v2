@@ -20,23 +20,26 @@ export default {
       catch{return send({error:'无法读取星核文本目录'},502);}
     }
     if(request.method!=='POST'||!origin||!request.headers.get('Content-Type')?.startsWith('application/json'))return send({error:'请求格式错误'},400);
-    if(!request.body||Number(request.headers.get('Content-Length'))>48000)return send({error:'请求过大'},413);
+    const maxBody=2750000;
+    if(!request.body||Number(request.headers.get('Content-Length'))>maxBody)return send({error:'请求过大'},413);
     let input;
     try{
       const chunks=[];let size=0;
       for await(const part of request.body){
         size+=part.length;
-        if(size>48000)return send({error:'请缩短对话或精简场景'},413);
+        if(size>maxBody)return send({error:'请缩短对话或精简场景'},413);
         chunks.push(part);
       }
       input=JSON.parse(await new Blob(chunks).text());
+      const {images,...other}=input;
+      if(new TextEncoder().encode(JSON.stringify(other)).length>48000)return send({error:'请缩短对话或精简场景'},413);
       if(!input?.text?.trim()||input.text.length>1000||!Array.isArray(input.scene?.items)||!Array.isArray(input.history))throw Error();
     }catch{return send({error:'请检查输入和场景'},400);}
     try{
       const {route,model,text,history,scene}=input;
       if(!Array.isArray(env.ALLOWED_MODELS)||!env.ALLOWED_MODELS.includes(route+'/'+model))
         return send({error:'此线路或模型未获授权'},403);
-      return send(await chat({key:env.MODEL_KEY,route,model},{text,history:history.slice(-6),scene,blender:input.blender===true}));
+      return send(await chat({key:env.MODEL_KEY,route,model},{text,images:input.images,history:history.slice(-6),scene,blender:input.blender===true}));
     }catch(error){return send({error:error.publicMessage||'星核文本服务异常，请检查配置'},502);}
   }
 };

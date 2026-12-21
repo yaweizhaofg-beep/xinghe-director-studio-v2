@@ -26,7 +26,11 @@ export function editShots(items,shots){
     const mode=shot.movement||'fixed',lighting=shot.lighting||original?.lighting;
     const clip={...(original||{id:crypto.randomUUID(),kind:'camera',cut:true,color:'#655987'}),
       mode,length,lighting,label:[moves[mode][0],lights[lighting]?.[0]].filter(Boolean).join(' · ')};
-    if(mode!==original?.mode)Object.assign(clip,{from:0,to:1});
+    if(length!==original?.length)delete clip.normalLength;
+    if(mode!==original?.mode){
+      Object.assign(clip,{from:0,to:1});
+      if(clip.duelCamera){delete clip.duelCamera;delete clip.duelGroup;delete clip.accents;delete clip.followCast;}
+    }else if(clip.duelCamera)clip.label=original.label;
     if(shot.frame)clip.frame=shot.frame;
     if(shot.detail)clip.detail=shot.detail;
     if(original)edits.set(original,{target,clip});

@@ -1,7 +1,13 @@
+import {speedOf,changeSpeed,partnerFor,splitSpeed} from './timeline/speed.js';
+import {duelPoint,duelPhase} from './scene/duel.js';
+import {duelCuts,duelCamera} from './scene/duel-camera.js';
+import {speedMenu} from './ui/speed-menu.js';
+import {setupActions} from './ui/actions.js';
 import {projects,projectKey,projectName,existing} from './projects.js';
-import {performance as stagePerformance} from './timeline/performance.js?v=cast2';
+import {performance as stagePerformance,mergePerformance} from './timeline/performance.js?v=cast3';
 import {validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {editShots} from './timeline/shot-edits.js?v=20261219b';
+import {cameraViewMenu} from './ui/camera-view-menu.js';
 import {cameraLayers} from './ui/camera-layers.js?v=20261219b';
 import {clayPass} from './scene/clay.js?v=param2';
 import {validLayout} from './scene/layout.js';
@@ -10,11 +16,11 @@ import {setupBackdrop,stationSettings,importProp,mountProp,dispose} from './scen
 import {setupDialogue} from './dialogue.js?v=fix1';
 import {shotEditor} from './shot-editor.js?v=projects1';
 import {lights,moves,cameraTag,seconds,retime} from './cinematography.js?v=20261219b';
-import {sampleShots,sceneLighting} from './scene/shot-preview.js?v=fix1';
+import {sampleShots,sceneLighting,overheadOffset} from './scene/shot-preview.js?v=fix1';
 import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=cast2';
 import {clipsFor,routeClips,phase,routePhase,liveClip,programCamera,cameraSequence} from './timeline/sequence.js?v=20261219a';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js?v=cinema1';
-import { sceneCollision } from './scene/collision.js?v=turn1';
+import { sceneCollision,spaceCombatants } from './scene/collision.js?v=turn2';
 import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=param1';
 
 const $ = id => document.getElementById(id);
@@ -113,7 +119,14 @@ function renderCameraTree(){
   const current=shot();
   cameraTree.update(current,liveClip(current,time));
 }
+// A manual preview must not rewrite camera cuts or the selected scene object.
+let previewCameraId=null;
 function shot(){
+  if(cameraMode&&previewCameraId){
+    const preview=get(previewCameraId);
+    if(preview?.type==='camera'&&!preview.hidden)return preview;
+    previewCameraId=null;
+  }
   const cut=programCamera(data.items,time);
   if(cut)return cut;
   const chosen=get(data.camera);
@@ -206,14 +219,21 @@ function actorFrame(item){
       const after=samplePath(item.path,progress+radius).point;
       value.yaw=Math.atan2(after[0]-before[0],after[2]-before[2]);
     }
-    if(item.holdAt!=null)value.distance=0;
+    const route=routeClips(item).find(c=>c.to>c.from&&frameTime>=c.start&&frameTime<c.start+c.length);
+    const moving=walking&&item.holdAt==null&&route;
+    if(routeClips(item)[0]?.reverse)value.yaw+=Math.PI;
+    if(moving&&route.motion==='jump'){
+      value.point[1]+=4*route.arc*progress*(1-progress);
+    }
+    if(!moving)value.distance=0;
     const action=liveClip(item,frameTime);
     const previous=item.clips?.reduce((last,c)=>c.start+c.length<=frameTime&&(!last||c.start>last.start)?c:last,null);
     const directed=action||previous;
     const driven=walking||!!directed?.transition;
-    if(directed?.transition){
+    if(directed?.transition&&!moving){
       const {yaw,previous:from}=directed.transition;
       const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
+      if(Number.isFinite(directed.turnFrom))value.yaw=directed.turnFrom;
       const turn=Math.atan2(Math.sin(yaw-value.yaw),Math.cos(yaw-value.yaw));
       value.yaw+=turn*(from==='stand'&&previous?.transition?.yaw!==yaw?mix:1);
     }
@@ -237,6 +257,7 @@ function setAngles(item,angles){
   if(item.type==='camera')item.manualRotation=true;
 }
 function updateScene() {
+  const fighters=[];
   for (const item of data.items.filter(item=>item.type==='prop')) {
     item.visual.root.position.fromArray(item.pos);
     item.visual.root.rotation.set(...(item.rotation||[0,0,0]).map(T.MathUtils.degToRad));
@@ -255,7 +276,36 @@ function updateScene() {
       root.position.copy(group.localToWorld(local)); root.rotation.y=group.rotation.y;
       if (item.pose==='sit') root.position.y+=.46-.49*ages[item.age][1];
     }
-    if(directed?.transition&&directed.kind==='pose'){
+    const stunt=routeClips(item).find(c=>c.motion&&frameTime<c.start+c.length+(c.motion==='jump'?.25:0));
+    const nextBeat=stunt&&item.clips?.find(c=>c.strike&&c.start>frameTime&&c.start-frameTime<.38);
+    if(nextBeat){
+      const turn=nextBeat.transition.yaw-root.rotation.y;
+      root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*T.MathUtils.smoothstep(frameTime,nextBeat.start-.38,nextBeat.start);
+    }
+    if(directed?.strike){
+      const u=duelPhase(directed,phase(directed,frameTime));
+      if(directed.duel){
+        value.point=duelPoint(value.point,directed.transition.yaw,directed.strike,u,item.scale?.[1]);
+        root.position.fromArray(value.point);
+      }
+      if(!item.hidden&&item.visual.loaded)fighters.push({item,clip:directed,point:value.point,u});
+      root.rotation.y=directed.transition.yaw;
+      renderPose({...item,...directed.pose,rotation:null,boneOverrides:null,jointAxes:null,joints:null,beat:{name:directed.strike,u,spin:directed.spin,duel:directed.duel}},0,0);
+    }else if(stunt?.motion==='jump'){
+      const u=(frameTime-stunt.start)/stunt.length;
+      const bend=u<0?T.MathUtils.smoothstep(frameTime,stunt.start-.32,stunt.start-.08)*(1-T.MathUtils.smoothstep(frameTime,stunt.start-.08,stunt.start)):
+        u>1?Math.sin(Math.PI*Math.min(1,(frameTime-stunt.start-stunt.length)/.25)):0;
+      renderPose({...item,pose:'stand',rotation:null,boneOverrides:null,jointAxes:null,
+        leap:{bend,air:Math.sin(Math.PI*T.MathUtils.clamp(u,0,1))}},0,0);
+    }else if(stunt?.reverse){
+      renderPose(item,1-progress,value.distance);
+    }else if(stunt?.motion==='steps'){
+      renderPose({...item,rotation:null,boneOverrides:null,jointAxes:null,tread:stunt.tread},progress,value.distance);
+    }else if(value.distance&&action?.kind==='pose'&&action.transition){
+      // A concurrent gesture controls the upper body, never the walking legs.
+      const mix=T.MathUtils.smoothstep(phase(action,frameTime),0,.8);
+      renderPose({...item,...action.pose,transition:{previous:action.transition.previous,mix}},progress,value.distance,item.pose==='run');
+    }else if(!value.distance&&directed?.transition&&directed.kind==='pose'){
       const mix=T.MathUtils.smoothstep(phase(directed,frameTime),0,.8);
       const from=directed.transition.previous;
       const axes=directed.pose.jointAxes||{};
@@ -265,16 +315,17 @@ function updateScene() {
         joints:directed.pose.joints||{},jointAxes,boneOverrides:directed.pose.boneOverrides||{}},0,0);
     }else if(action?.kind==='pose'){
       const strength=Math.sin(Math.PI*phase(action,frameTime))**2;
-      renderPose({...item,...action.pose},progress,value.distance);
+      renderPose({...item,...action.pose},progress,value.distance,item.pose==='run',true);
       const rig=item.visual;
       if(rig.loaded){
         const posedPosition=root.position.clone(),posedRotation=root.quaternion.clone();
-        for(const bone of [...Object.values(rig.joints),...rig.clavicles,...rig.neck,...rig.twistBones])if(bone)bone.quaternion.copy(rig.rest[bone.name].clone().slerp(bone.quaternion,strength));
-        root.position.lerpVectors(new T.Vector3().fromArray(value.point),posedPosition,strength);
+        for(const bone of [...Object.values(rig.joints),...rig.clavicles,...rig.neck,...rig.twistBones])if(bone&&!(value.distance&&/_(Thigh|Calf|Foot)$/.test(bone.name)))bone.quaternion.copy(rig.rest[bone.name].clone().slerp(bone.quaternion,strength));
+        if(!value.distance)root.position.lerpVectors(new T.Vector3().fromArray(value.point),posedPosition,strength);
         root.quaternion.slerpQuaternions(new T.Quaternion().setFromEuler(new T.Euler(0,value.yaw,0)),posedRotation,strength);
       }
-    }else renderPose(item.holdAt!=null&&['walk','run'].includes(item.pose)?{...item,pose:'stand'}:item,progress,value.distance);
+    }else renderPose(!value.distance&&(item.path.length>1||item.holdAt!=null)&&['walk','run'].includes(item.pose)?{...item,pose:'stand'}:item,progress,value.distance);
   }
+  if(fighters.length>1)spaceCombatants(fighters);
   const filming=shot();
   if(!library.hidden&&!$('camera-panel').hidden)cameraTree.update(filming,liveClip(filming,time));
   const label=$('live-camera');
@@ -285,7 +336,7 @@ function updateScene() {
     }
   }
   const lightCue=liveClip(filming,time) || (filming.shotPlan&&filming.clips?.find(c=>Math.abs(c.start+c.length-time)<1e-7));
-  lightScene(lightCue?.lighting,data.lighting);
+  lightScene(lightCue?.lighting,data.lighting,data.items,!!lightCue?.duelCamera);
   viewport.toneMappingExposure=film.toneMappingExposure=data.lighting?.exposure??1;
   for (const item of data.items.filter(item=>item.type==='camera')) {
     const current=cameraValue(item,time);
@@ -299,12 +350,57 @@ function updateScene() {
       target.copy(root.position).addScaledVector(direction,Math.max(1,root.position.distanceTo(defaultAim)));
     }
     const motion=liveClip(item,time);
-    let focal=current.focal;
-    if(item.shotPlan&&item.clips){
+    let focal=current.focal,roll=0;
+    const cue=motion||item.clips?.find(c=>c.duelCamera&&Math.abs(c.start+c.length-time)<1e-7);
+    const actionCamera=!person&&cue?.duelCamera&&Array.isArray(cue.followCast)&&
+      duelCamera(cue,time,cue.followCast.map(get).filter(a=>a?.type==='actor'&&!a.hidden),filmCamera.aspect);
+    if(actionCamera){
+      root.position.copy(actionCamera.position);target.copy(actionCamera.target);
+      focal=actionCamera.focal;roll=actionCamera.roll;
+    }else if(item.shotPlan&&item.clips){
       focal=sampleShots(item,time,root.position,target,focal);
+      const follow=motion?.followCast||item.clips.find(c=>c.followCast&&Math.abs(c.start+c.length-time)<1e-7)?.followCast;
+      if(!person&&Array.isArray(follow)){
+        const subjects=follow.map(get).filter(a=>a?.type==='actor'&&!a.hidden);
+        if(subjects.length){
+          const centre=new T.Vector3();
+          for(const a of subjects)centre.add(a.visual.root.position).y+=(a.visual.height||1.75)*.5;
+          centre.divideScalar(subjects.length);
+          const offset=root.position.clone().sub(target);
+          const cut=motion||item.clips.find(c=>c.followCast===follow);
+          const kicker=subjects.find(a=>a.clips?.some(c=>c.spin==='kick'&&c.start<cut.start+cut.length&&c.start+c.length>cut.start));
+          if(kicker&&cut.mode!=='overhead'){
+            const kick=kicker.clips.find(c=>c.spin==='kick'&&c.start<cut.start+cut.length&&c.start+c.length>cut.start);
+            const u=phase(kick.duel?cut:kick,time);
+            const sweep=T.MathUtils.smoothstep(u,0,1);
+            const accent=T.MathUtils.smoothstep(u,.24,.5)*(1-T.MathUtils.smoothstep(u,.64,.94));
+            const angle=kick.transition.yaw-Math.PI/2+(sweep-.5)*Math.PI/3;
+            const radius=(3.8-.7*accent+(kick.duel ? .25 : 0))*focal/26;
+            offset.set(Math.sin(angle)*radius,.45-.71*accent,Math.cos(angle)*radius);
+            centre.set(0,0,0);
+            for(const a of subjects)centre.add(new T.Vector3().fromArray(a.pos)).y+=(a.visual.height||1.75)*.49;
+            centre.divideScalar(subjects.length);
+          }
+          // A near-vertical orbit hides both the stride and the landing.
+          // Keep the original camera saved and frame this staged shot from the open side.
+          if(cut.mode!=='overhead'&&offset.y>3*Math.hypot(offset.x,offset.z)&&subjects.length===2){
+            const stair=subjects.flatMap(a=>a.routeClips||[]).find(c=>c.tread);
+            if(stair){
+              const [dx,,dz]=stair.tread.forward;
+              const angle=T.MathUtils.smoothstep(phase(motion||item.clips.at(-1),time),0,1)*Math.PI/3;
+              const span=subjects[0].visual.root.position.distanceTo(subjects[1].visual.root.position);
+              const radius=4.3+Math.max(0,span-1.25)*.95;
+              offset.set(-dz,0,dx).applyAxisAngle(new T.Vector3(0,1,0),angle-Math.PI/3);
+              offset.multiplyScalar(radius);offset.y=radius*.81;
+            }
+          }
+          target.copy(centre);root.position.copy(centre).add(offset);
+        }
+      }
     }else if(motion?.kind==='camera'){
       const u=T.MathUtils.smoothstep(phase(motion,time),0,1);
       const offset=root.position.clone().sub(target);
+      if(motion.mode==='overhead')overheadOffset(offset);
       if(motion.mode==='orbit')offset.applyAxisAngle(new T.Vector3(0,1,0),u*Math.PI/3);
       if(motion.mode==='push'||motion.mode==='pull')offset.multiplyScalar(1+(motion.mode==='push'?-.35:.5)*u);
       if(motion.mode==='slide')offset.addScaledVector(new T.Vector3(offset.z,0,-offset.x).normalize(),1.5*u);
@@ -314,10 +410,12 @@ function updateScene() {
       filmCamera.position.copy(root.position);
       filmCamera.setFocalLength(focal);
       filmCamera.lookAt(target);
+      if(roll)filmCamera.rotateZ(roll);
       if(!item.shotPlan&&item.manualRotation&&!person&&!motion)filmCamera.rotation.set(...item.rotation.map(T.MathUtils.degToRad));
       root.quaternion.copy(filmCamera.quaternion);
     } else {
       root.lookAt(target); root.rotateY(Math.PI);
+      if(roll)root.rotateZ(roll);
       if(!item.shotPlan&&item.manualRotation&&!person)root.rotation.set(...item.rotation.map(T.MathUtils.degToRad));
     }
   }
@@ -340,14 +438,18 @@ function enforceCollisions(){
  if(checkingCollision||!allModelsReady())return true;
  checkingCollision=true;
  try{
-  const result=sceneCollision(data.items,safeShapes);
+  const checkStage=playing||transform.dragging||jointDrag||!safeShapes||time!==safeTime;
+  const backdrop=checkStage?scene.children.find(n=>n.userData.backdrop):null;
+  const result=sceneCollision(data.items,safeShapes,backdrop);
   if(result.hit){
-   finishPreview('预演中断，'+result.hit.message);
+   const reason=time.toFixed(2)+' 秒 · '+result.hit.message;
+   finishPreview('预演中断，'+reason);
    blockedUntil=performance.now()+2500;
    collisionBlocked=true;
    if(safeScene){recoverSafeScene();collisionBlocked=false;}
-   $('collision-state').textContent='已阻挡：'+result.hit.message;$('collision-state').dataset.state='blocked';
-   setStatus('已阻挡穿模，保留上一个安全位置。'+result.hit.message);
+   else if(playing)seek(time);
+   $('collision-state').textContent='已阻挡：'+reason;$('collision-state').dataset.state='blocked';
+   setStatus((safeScene?'已退回安全位置。':'请调整起始站位。')+reason);
    if(recorder?.state==='recording'){recorder.interrupted=true;recorder.stop();}
    return false;
   }
@@ -484,6 +586,23 @@ function editLayerName(item,row,label){
   input.focus();
   input.select();
 }
+function prepareRemoval(){
+  if(recorder||routeDraft)throw Error('请先结束录制或绘制。');
+  if(playing)seek(time);
+}
+function removeItem(item){
+  if(!data.items.includes(item))throw Error('该对象已不在当前工程中。');
+  if(item.locked)throw Error('请先解锁「'+item.name+'」。');
+  if(item.type==='camera'&&data.items.filter(i=>i.type==='camera').length===1)throw Error('至少保留一个机位。');
+  prepareRemoval();
+  if(currentId===item.id){transform.detach();selectedClip=null;}
+  if(['model','block'].includes(item.kind))dispose(item.visual.root);
+  scene.remove(item.visual.root);item.tag?.remove();data.items=data.items.filter(i=>i!==item);for(const i of data.items){if(i.attached===item.id)i.attached=null;if(i.aim===item.id)i.aim='';}
+  if(data.camera===item.id)data.camera=data.items.find(i=>i.type==='camera').id;
+  if(currentId===item.id)currentId=data.items[0].id;
+  lists();save();setStatus('已删除「'+item.name+'」，可撤销。');
+ };
+
 function lists() {
   const entries=orderedItems().map(item=>{
     const button=document.createElement('button'); button.dataset.id=item.id;
@@ -500,6 +619,12 @@ function lists() {
     const type=document.createElement('small'); type.textContent=item.type==='actor'?(bodyTypes[item.bodyType]||'人物'):item.type==='camera'?'机位':'道具';
     const actions=document.createElement('div');actions.className='object-actions';
     for(const [field,on,off] of [['hidden','◌','◉'],['locked','▣','▫']]){const control=document.createElement('span');control.append(icon(field==='hidden'?(item.hidden?'eyeOff':'eye'):(item.locked?'lock':'unlock')));control.title=field==='hidden'?(item.hidden?'显示':'隐藏'):(item.locked?'解锁':'锁定');control.onclick=e=>{e.stopPropagation();item[field]=!item[field];lists();save();};actions.append(control);}
+    const del=document.createElement('span');
+    del.textContent='×';del.title='删除'+item.name;del.className='layer-remove';
+    del.setAttribute('role','button');del.setAttribute('aria-label',del.title);del.tabIndex=0;
+    del.onclick=e=>{e.stopPropagation();try{removeItem(item);}catch(error){setStatus(error.message);}};
+    del.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();del.click();}};
+    actions.append(del);
     button.append(sortGrip(item,button,$('objects')),dot,label,type,actions);
     button.onclick=()=>{ if(routeDraft) return; select(item.id); save(); };
     return button;
@@ -510,7 +635,8 @@ function lists() {
   $('look-at').replaceChildren(new Option('固定方向',''),...data.items.filter(i=>i.type==='actor').map(i=>new Option(i.name,i.id)));
   select(currentId); tracks();
 }
-function switchView(mode) {
+function switchView(mode,previewId=null) {
+  previewCameraId=mode?previewId:null;
   cameraMode=mode;
   stage.classList.toggle('filming',mode);
   $('director').ariaPressed=String(!mode); $('view-camera').ariaPressed=String(mode);
@@ -553,14 +679,15 @@ orbit.addEventListener('end',endNavigation);
 viewport.domElement.addEventListener('pointercancel',endNavigation);
 window.addEventListener('blur',endNavigation);
 function playTimeline(){
-  if(!routeDraft&&!cameraMode&&data.items.filter(i=>i.type==='camera'&&!i.hidden&&i.clips?.some(c=>c.cut)).length>1){
+  const cameras=data.items.filter(i=>i.type==='camera'&&!i.hidden&&i.clips?.some(c=>c.cut));
+  if(!routeDraft&&!cameraMode&&(cameras.length>1||cameras.some(i=>i.clips.some(c=>c.duelCamera)))){
     switchView(true);
   }
   play();
 }
 function play() {
   if(routeDraft)return;transform.detach();
-  if(time>=duration()) time=0;
+  if(time>=duration())seek(0);
   if(!recorder){previewStart=time;lastRange=null;}
   playing=true; iconButton($('play'),'pause','暂停');
 }
@@ -578,6 +705,24 @@ function overlaps(item,c,start,length){
 function selection(){
   const item=get(selectedClip?.owner);
   return item && !item.locked && clipsFor(item).find(c=>c.id===selectedClip.id);
+}
+const openSpeed=speedMenu();
+function adjustSpeed(event,item,c){
+  event.preventDefault();
+  event.stopPropagation();
+  if(routeDraft||recorder)return;
+  if(item.locked)return setStatus('请先解锁'+item.name+'。');
+  seek(time);
+  selectedClip={id:c.id,owner:item.id};
+  tracks();
+  openSpeed(event,item,c,partnerFor(data.items,item,c),(speed,paired)=>{
+    if(recorder||routeDraft||get(item.id)!==item||selection()?.id!==c.id)throw Error('片段已变动，请重新选择。');
+    const progress=time>=c.start&&time<c.start+c.length?(time-c.start)/c.length:0;
+    const length=changeSpeed(data.items,item,c,speed,paired);
+    seek(c.start+length*progress);
+    finishEdit();
+    setStatus(c.label+' · '+speed+'× · '+seconds(length)+' 秒，可撤销');
+  });
 }
 function tracks() {
   renderCameraTree();
@@ -602,10 +747,18 @@ function tracks() {
       if(stacked){clip.style.height='20px';clip.style.top=c.kind==='route'?'0':'22px';track.style.height='48px';}
       clip.className='clip';clip.textContent=c.label;clip.title=[c.label,c.frame,c.detail,'拖动调整开始时间'].filter(Boolean).join(' · ');
       if(c.kind==='camera'&&Object.hasOwn(moves,c.mode)){
-        const tag=cameraTag(item.name,c.mode,c.length);
-        clip.textContent=tag+(lights[c.lighting]?' · '+lights[c.lighting][0]:'');
-        clip.title=tag+' · '+clip.title;clip.setAttribute('aria-label',tag);
+        const tag=c.duelCamera?'@'+item.name+'@'+c.label+'@'+seconds(c.length)+'s':cameraTag(item.name,c.mode,c.length);
+        clip.textContent=c.duelCamera?c.label:tag+(lights[c.lighting]?' · '+lights[c.lighting][0]:'');
+        clip.title=c.duelCamera?tag:tag+' · '+clip.title;clip.setAttribute('aria-label',c.duelCamera?c.label:tag);
       }
+      const rate=speedOf(c);
+      if(rate!==1){
+        const badge=document.createElement('span');
+        badge.className='speed-label';badge.textContent=rate+'×';
+        clip.prepend(badge);
+      }
+      clip.title+=' · '+rate+'× · 右键调速';
+      clip.oncontextmenu=e=>adjustSpeed(e,item,c);
       clip.style.left=c.start/range*100+'%';clip.style.width=c.length/range*100+'%';clip.style.backgroundColor=c.color;
       clip.classList.toggle('chosen',selectedClip?.id===c.id && selectedClip.owner===item.id);
       lane.append(clip);
@@ -620,7 +773,7 @@ function tracks() {
         };
         clip.onpointerup=ev=>{
           clip.onpointermove=clip.onpointerup=null;
-          if(next!==initial){
+          if(Math.abs(ev.clientX-origin)>=4&&next!==initial){
             if(!overlaps(item,c,next,c.length))editable(item,c).start=next;
             else setStatus(c.cut?'不能和其他切换片段重叠。':'同一轨道的片段不能重叠。');
           }
@@ -639,9 +792,56 @@ function tracks() {
   }));
 }
 function finishEdit(){tracks();save();}
-function updateShots(shots,playhead){
+function planActors(shots,intro,cuts,conflicts){
+  const cast=stagePerformance(data.items.filter(item=>item.type==='actor'),shots,intro,data.backdrop);
+  for(const cut of cuts){
+    const follow=[...cast].filter(([,p])=>[...p.clips,...(p.routeClips||[])].some(c=>
+      (c.strike||c.motion)&&c.start<cut.start+cut.length&&c.start+c.length>cut.start)).map(([actor])=>actor.id);
+    delete cut.followCast;
+    if(follow.length&&['orbit','overhead'].includes(cut.mode))cut.followCast=follow;
+  }
+  for(const [actor,patch] of cast){
+    const {clips,removed,replacesRoute}=mergePerformance(actor,patch);
+    const affected=[replacesRoute&&'原路线',removed&&removed+' 段动作',actor.holdAt!=null&&'暂停点'].filter(Boolean);
+    if(affected.length)conflicts.push(actor.name+'（'+affected.join('、')+'）');
+    patch.clips=clips;
+  }
+  return cast;
+}
+function commitActors(cast){
+  for(const [actor,patch] of cast){
+    delete actor.holdAt;
+    delete actor.headingOffset;
+    if(patch.path){delete actor.drawnPath;}
+    Object.assign(actor,patch);
+  }
+}
+function updateShots(shots,playhead,dialogue=false){
   if(routeDraft||recorder)throw Error('请先结束录制或画线。');
-  const edits=editShots(data.items,shots);
+  // A linked prompt edits an existing camera cut. Validate the acting tracks
+  // against the resulting times before committing either side of the edit.
+  const staged=dialogue?data.items.filter(i=>i.type==='camera').map(i=>({...i,clips:structuredClone(i.clips)})):data.items;
+  const edits=editShots(staged,shots);
+  if(dialogue){
+    const conflicts=[];
+    const cuts=edits.map(e=>e.clip);
+    const frames=cuts.map(c=>({frame:c.frame,detail:c.detail,start:c.start,end:c.start+c.length}));
+    const cast=planActors(frames,'',cuts,conflicts);
+    for(const {target,clip} of edits){
+      if(clip.duelCamera)continue;
+      const expanded=duelCuts(clip,cast);
+      if(expanded.length>1)target.clips.splice(target.clips.indexOf(clip),1,...expanded);
+    }
+    if(conflicts.length&&!confirm('将替换已有动作：'+conflicts.join('、')+'。继续写入？可撤销。'))throw Error('已取消，原片段已保留。');
+    for(const item of staged){
+      const camera=get(item.id);
+      camera.clips=item.clips;
+      camera.shotPlan=item.shotPlan;
+      camera.shotIntro=item.shotIntro;
+    }
+    commitActors(cast);
+    safeShapes=null;
+  }
   const {target,clip}=edits[0];
   selectedClip={owner:target.id,id:clip.id};
   select(target.id);seek(playhead??clip.start);finishEdit();
@@ -678,9 +878,10 @@ function resizeClip(item,c,n){
     if(sequence.some(({item},i)=>item.clips.some(o=>!o.cut&&o.kind==='camera'&&rows[i].start<o.start+o.length-1e-8&&rows[i].end>o.start+1e-8))){
       setStatus('后续片段会覆盖已有运镜。');tracks();return;
     }
+    delete c.normalLength;
     clips.forEach((clip,i)=>{clip.start=rows[i].start;clip.length=seconds(rows[i].end-rows[i].start);});
     seek(time);
-  }else if(c&&Number.isFinite(n)&&n>=.2&&!overlaps(item,c,c.start,n))editable(item,c).length=n;
+  }else if(c&&Number.isFinite(n)&&n>=.2&&!overlaps(item,c,c.start,n)){const target=editable(item,c);target.length=n;delete target.normalLength;}
   else setStatus('片段至少 0.2 秒，不能覆盖同轨片段。');
   finishEdit();
 }
@@ -690,6 +891,7 @@ $('split-clip').onclick=()=>{
   const n=time-c.start;if(n<.2||c.length-n<.2){setStatus('把播放头移到片段中间，两侧至少保留 0.2 秒。');return;}
   const item=get(selectedClip.owner),left=editable(item,c),middle=phase(c,time);
   const right={...structuredClone(left),id:crypto.randomUUID(),start:time,length:c.length-n,from:middle};
+  splitSpeed(left,right);
   left.length=n;left.to=middle;(c.kind==='route'?item.routeClips:item.clips).push(right);
   selectedClip.id=right.id;finishEdit();
 };
@@ -813,6 +1015,7 @@ function endRoute(commit) {
   if(commit&&points.length>=2){
     const item=get(id);
     if(fresh){delete item.routeClips;delete item.headingOffset;}
+    else if(!item.routeClips?.length)delete item.routeClips;
     if(color!==routeColor(item))for(const clip of item.routeClips||[])clip.color=color;
     item.routeColor=color;
     if(fresh||JSON.stringify(points)!==JSON.stringify(item.path)){
@@ -1024,7 +1227,21 @@ $('camera-key').onclick=()=>{
   item.path=[];select(currentId);tracks();save();setStatus(`已记录 ${value.time.toFixed(2)} 秒的机位。`);
 };
 $('director').onclick=()=>switchView(false);
-$('view-camera').onclick=()=>{if(!routeDraft)switchView(true);};
+const viewCamera=$('view-camera');
+viewCamera.onclick=()=>{if(!routeDraft)switchView(true,previewCameraId);};
+cameraViewMenu(viewCamera,{
+  enabled:()=>!routeDraft&&!recorder,
+  cameras:()=>orderedItems().filter(item=>item.type==='camera'&&!item.hidden),
+  current:()=>shot().id,
+  manual:()=>previewCameraId,
+  choose(id){
+    const camera=get(id);
+    if(id&&(!camera||camera.hidden))return setStatus('该机位已隐藏或移除。');
+    switchView(true,id);
+    updateScene();
+    setStatus(id?'已切换到「'+camera.name+'」 · 右键可恢复跟随时间轴':'已恢复跟随时间轴');
+  }
+});
 $('top-view').onclick=()=>{switchView(false);sceneCamera.position.copy(orbit.target).add(new T.Vector3(0,9,.001));orbit.update();};
 $('focus').onclick=()=>{switchView(false);orbit.target.copy(active().visual.root.position).add(new T.Vector3(0,.6,0));sceneCamera.position.copy(orbit.target).add(new T.Vector3(3,3,5));orbit.update();};
 $('play').onclick=()=>{if(playing)seek(time);else playTimeline();};
@@ -1095,7 +1312,33 @@ function frame(now) {
   previousFrame=now;
   const end=recorder?recordEnd:duration();
   const stopped=playing&&time+delta>=end;
-  if(playing)time=Math.min(end,time+delta);
+  if(playing&&(!allModelsReady()||(data.backdrop&&!scene.children.some(n=>n.userData.backdrop)))){
+    seek(time);
+    setStatus('人物或布景尚未载入，暂不能检查碰撞。请载入后再播放。');
+  }
+  // Sample short takeoffs, treads and guard changes even on slow displays.
+  if(playing){
+    const next=Math.min(end,time+delta);
+    // A sped-up kick can rotate through an entire guard between display
+    // frames. Bound the phase increment as well as elapsed playback time.
+    let step=Infinity;
+    for(const a of data.items){
+      if(a.type!=='actor'||a.hidden)continue;
+      if(a.routeClips?.some(c=>c.motion))step=Math.min(step,1/60);
+      for(const c of a.clips||[]){
+        if(!c.strike||c.start>next||c.start+c.length<time)continue;
+        const rate=(c.to-c.from)/c.length;
+        step=Math.min(step,1/60,(c.spin||c.duel)&&rate>0?1/((c.spin?144:96)*Math.min(rate,5)):Infinity);
+      }
+    }
+    if(step>0){
+      while(playing&&next-time>step+1e-8){
+        time+=step;updateScene();
+        if(!enforceCollisions())break;
+      }
+    }
+    if(playing)time=next;
+  }
   if(!cameraMode&&!routeDraft)orbit.update();
   updateScene();
   enforceCollisions();
@@ -1135,7 +1378,16 @@ function frame(now) {
       const depth=-root.position.clone().applyMatrix4(sceneCamera.matrixWorldInverse).z;
       root.visible=!item.hidden&&depth>.75;
     }
-    viewport.render(scene,sceneCamera);
+    // Keep the orbit target clear without changing the film camera or exports.
+    const fog=scene.fog;
+    if(fog?.isFog){
+      const {near,far}=fog;
+      const distance=sceneCamera.position.distanceTo(orbit.target);
+      fog.near=Math.max(near,distance);
+      fog.far=Math.max(far,distance*3);
+      try{viewport.render(scene,sceneCamera);}
+      finally{fog.near=near;fog.far=far;}
+    }else viewport.render(scene,sceneCamera);
   }
   });
   const occupied=[];
@@ -1356,6 +1608,7 @@ function validateProject(raw){
     if(!['route','pose','camera'].includes(clip.kind)||typeof clip.id!=='string'||![clip.start,clip.length,clip.from,clip.to].every(Number.isFinite)||clip.start<0||clip.length<=0||clip.from<0||clip.to>1||clip.to<clip.from)throw Error('片段数据不正确');
     if(clip.cut!=null&&(typeof clip.cut!=='boolean'||clip.kind!=='camera'||item.type!=='camera'))throw Error('机位切换格式错误');
     if(clip.kind==='camera'&&[clip.frame,clip.detail].some(v=>v!=null&&typeof v!=='string'))throw Error('分镜描述格式错误');
+    if(clip.duelCamera&&(!Array.isArray(clip.accents)||!clip.accents.every(a=>Number.isFinite(a?.at)&&Number.isFinite(a?.strength))))throw Error('打斗运镜节奏数据错误');
     if(clip.kind==='pose'){
       const valid=name=>Object.hasOwn(poseNames,name)||['hug','lowHug'].includes(name);
       if(!valid(clip.pose?.pose)||clip.transition&&(!valid(clip.transition.previous)||!Number.isFinite(clip.transition.yaw)))throw Error('动作姿势无效');
@@ -1470,12 +1723,8 @@ function initializeEditor(){
  $('uniform-scale').oninput=e=>{if(active().locked)return;active().scale=Array(3).fill(e.target.valueAsNumber);};$('uniform-scale').onchange=()=>{select(currentId);save();};
  $('actor-color').oninput=e=>{const item=active();if(item.locked)return;item.color=e.target.value;item.visual.root.traverse(n=>{if(n.isMesh&&n.material?.color)n.material.color.set(item.color);});};$('actor-color').onchange=save;
  $('duplicate').onclick=()=>{const old=active();const {visual,tag,...plain}=old;const item=structuredClone(plain);item.id=crypto.randomUUID();for(const c of item.clips||[]){c.id=crypto.randomUUID();delete c.cut;}item.name+=' 副本';item.pos[0]+=1.3;delete item.drawnPath;item.path=item.path.map(p=>[p[0]+1.3,p[1],p[2]]);item.locked=false;data.items.push(item);mount(item);currentId=item.id;lists();save();};
- $('delete').onclick=()=>{
-  const item=active();if(item.locked)return;if(item.type==='camera'&&data.items.filter(i=>i.type==='camera').length===1){setStatus('至少保留一个机位。');return;}
-  if(['model','block'].includes(item.kind))dispose(item.visual.root);
-  scene.remove(item.visual.root);item.tag?.remove();data.items=data.items.filter(i=>i!==item);for(const i of data.items){if(i.attached===item.id)i.attached=null;if(i.aim===item.id)i.aim='';}
-  if(data.camera===item.id)data.camera=data.items.find(i=>i.type==='camera').id;currentId=data.items[0].id;lists();save();
- };
+ $('delete').onclick=()=>{try{removeItem(active());}catch(error){setStatus(error.message);}};
+
  $('export-project').onclick=()=>{const blob=new Blob([serialize()],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=projectName+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setStatus('工程已导出为 JSON，可继续编辑；截图是 PNG，录像是 MP4 / WebM。');};
  $('help').onclick=()=>window.open(new URL('../guide/',document.baseURI),'_blank','noopener');
  function actorMenu(event,part){
@@ -1519,7 +1768,7 @@ function initializeEditor(){
  },true);
  window.addEventListener('blur',()=>{holdingC=false;});
  window.addEventListener('keydown',e=>{
-  if($('record-range').open||$('models-dialog').open||e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
+  if($('record-range').open||$('models-dialog').open||$('action-library').open||e.isComposing||e.target.isContentEditable||e.target.closest('input,select,textarea')||recorder)return;
   if(e.code==='KeyC'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)holdingC=true;
   if((e.metaKey||e.ctrlKey||holdingC)&&e.key.toLowerCase()==='z'&&!e.altKey){
     e.preventDefault();
@@ -1554,6 +1803,9 @@ function renderEvents(){
   for(const {item,clip} of events.sort((a,b)=>a.clip.start-b.clip.start)){
     const button=document.createElement('button');
     button.textContent=item.name+' · '+clip.label+'  '+clip.start.toFixed(1)+'–'+(clip.start+clip.length).toFixed(1)+' 秒';
+    if(speedOf(clip)!==1)button.textContent+=' · '+speedOf(clip)+'×';
+    button.title='右键调速';
+    button.oncontextmenu=e=>adjustSpeed(e,item,clip);
     button.ariaPressed=String(selectedClip?.owner===item.id&&selectedClip.id===clip.id);
     button.onclick=()=>{
       selectedClip={owner:item.id,id:clip.id};
@@ -1660,6 +1912,13 @@ function applyPlan({camera,shots,text,intro,replaceIds=[]}){
   // Stage all track changes before committing. A locked camera or cancellation
   // must not leave the first half of an edit applied.
   const changes=new Map(),conflicts=[];
+  const cast=planActors(shots,intro,cuts,conflicts);
+  let countShots=0;
+  for(const [item,source] of incoming){
+    const expanded=source.flatMap(c=>duelCuts(c,cast));
+    incoming.set(item,expanded);
+    countShots+=expanded.length;
+  }
   for(const item of data.items.filter(i=>i.type==='camera')){
     const added=incoming.get(item)||[];
     const existing=item.clips||[];
@@ -1671,15 +1930,6 @@ function applyPlan({camera,shots,text,intro,replaceIds=[]}){
     if(count)conflicts.push(item.name+'（'+count+' 段）');
     changes.set(item,[...retained,...added].sort((a,b)=>a.start-b.start));
   }
-  const cast=stagePerformance(data.items.filter(item=>item.type==='actor'),shots,intro);
-  for(const [actor,patch] of cast){
-    const prior=actor.clips||[];
-    const additions=[...patch.clips,...(patch.routeClips||[])];
-    const retained=prior.filter(c=>!additions.some(next=>c.start<next.start+next.length-1e-8&&next.start<c.start+c.length-1e-8));
-    if(prior.length!==retained.length||actor.path.length>1||actor.holdAt!=null)
-      conflicts.push(actor.name+'（已有路线或重叠动作）');
-    patch.clips=[...retained,...patch.clips].sort((a,b)=>a.start-b.start);
-  }
   if(conflicts.length&&!confirm('将替换已有片段：'+conflicts.join('、')+'。继续写入？可撤销。'))return;
   seek(0);
   for(const [item,clips] of changes){
@@ -1687,19 +1937,17 @@ function applyPlan({camera,shots,text,intro,replaceIds=[]}){
     if(incoming.has(item)){item.shotPlan=text;item.shotIntro=intro;}
     if(!clips.length){delete item.shotPlan;delete item.shotIntro;}
   }
-  for(const [actor,patch] of cast){
-    delete actor.holdAt;
-    delete actor.headingOffset;
-    if(patch.path){delete actor.drawnPath;}
-    Object.assign(actor,patch);
-  }
+  commitActors(cast);
   currentId=camera.id;data.camera=camera.id;
   $('events').hidden=true;$('tracks').hidden=false;
   $('event-toggle').ariaPressed='false';$('event-toggle').textContent='事件';
   selectedClip=null;showPanel(null);closeInspector();$('timeline').hidden=false;
-  lists();save();resizeStage();switchView(true);seek(cuts[0].start);play();
+  safeShapes=null;
+  lists();save();
+  if(get(camera.id)?.clips!==changes.get(get(camera.id)))throw Error('起点与现有角色或道具重叠，已保留原方案。');
+  resizeStage();switchView(true);seek(cuts[0].start);play();
   $('tracks').querySelector('.track[data-camera-active]')?.scrollIntoView({block:'nearest'});
-  setStatus((incoming.size>1?incoming.size+' 个机位自动切换':camera.name)+' · 已写入 '+cuts.length+' 段运镜'+(cast.size?'、'+cast.size+' 人动作':'')+'，可撤销');
+  setStatus((incoming.size>1?incoming.size+' 个机位自动切换':camera.name)+' · 已写入 '+countShots+' 段运镜'+(cast.size?'、'+cast.size+' 人动作':'')+'，可撤销');
 }
 function initWorkspace(){
   initSnapshots();
@@ -1766,6 +2014,22 @@ function initWorkspace(){
   });
   const suggestions=$('suggestions');
   suggestions.textContent='对话示例 · 点击填入';
+  const duelExample=document.createElement('button');
+  duelExample.type='button';duelExample.textContent='双机位武打 · 俯拍与环绕';
+  duelExample.onclick=async()=>{
+    duelExample.disabled=true;
+    try{
+      const response=await fetch(new URL('./examples/双机位俯拍提示词.txt',import.meta.url));
+      if(!response.ok)throw Error();
+      const prompt=(await response.text()).trim();
+      if(suggestions.hidden)return;
+      suggestions.hidden=true;
+      if(editor.snapshot().draft.rows.length)return setStatus('已有分段，请先保存或清空当前分段再使用双机位示例。');
+      editor.fillExample(prompt);
+    }catch{setStatus('双机位示例加载失败，请重试。');}
+    finally{duelExample.disabled=false;}
+  };
+  suggestions.append(duelExample);
   for(const example of ['生成咖啡馆白模，左侧长吧台，右侧三扇拱窗，后方楼梯通向夹层','怎么用运镜表现角色 A 的紧张感？','让角色 A 用 4 秒走到角色 B 面前','让角色 B 挥手，然后坐下','@机位1@弧形环绕@5s','0–3秒 窗边柔光，缓慢推进；3–6秒 固定镜头']){
     const b=document.createElement('button');
     b.type='button';b.textContent=example;
@@ -1779,10 +2043,21 @@ function initWorkspace(){
   editor=shotEditor({showPanel,camera:cameraSnapshot,addCamera,moveCamera,applyPlan,updateShots,notify:setStatus,
     actors:()=>data.items.filter(i=>i.type==='actor'&&!i.hidden),
     cameras:()=>data.items.filter(item=>item.type==='camera').map(({id,name})=>({id,name}))});
+  setupActions({actors:()=>data.items.filter(item=>item.type==='actor'),camera:()=>cameraSnapshot(shot().id),
+    insert:(text,example)=>editor.addAction(text,example)});
   $('edit-plan').onclick=()=>{
     const item=active();
     const sequence=cameraSequence(data.items,item);
-    const rows=sequence.map(({item:owner,clip:c})=>({
+    // Reopen the original action prompt at its full duration. Treating the
+    // first generated camera beat as the whole fight would compress all actors.
+    const sources=[];
+    for(const {item:owner,clip} of sequence){
+      const previous=sources.at(-1);
+      if(clip.duelGroup&&previous?.clip.duelGroup===clip.duelGroup&&owner===previous.item){
+        previous.clip.length=clip.start+clip.length-previous.clip.start;
+      }else sources.push({item:owner,clip:clip.duelGroup?{...clip,mode:clip.mode==='overhead'?'overhead':'orbit',detail:'',from:0,to:1}:clip});
+    }
+    const rows=sources.map(({item:owner,clip:c})=>({
       cameraId:owner.id,from:c.from,to:c.to,
       start:c.start,end:+(c.start+c.length).toFixed(6),frame:c.frame,detail:c.detail,
       lighting:Object.hasOwn(lights,c.lighting)?c.lighting:undefined,
@@ -1792,7 +2067,7 @@ function initWorkspace(){
       seek(0);switchView(false);closeInspector();$('timeline').hidden=true;
     }
   };
-  chatPanel=setupDialogue({editor,
+  chatPanel=setupDialogue({editor,currentBackdrop:()=>data.backdrop,removalRequest,
     frameBridge({at:[x,y,z]=[0,0,0],yaw=0,length,rise}){
       switchView(false);
       const a=yaw*Math.PI/180,d=length*1.28/Math.min(1.85,sceneCamera.aspect);
@@ -1856,7 +2131,7 @@ function runCommand(text,original=text){
     if(op==='编辑路线'&&(item.type==='prop'||item.keys?.length))throw Error('请选择角色或没有关键帧的机位');
     seek(time);select(item.id);
     if(op==='聚焦')$('focus').click();
-    else if(op==='切换')switchView(true);
+    else if(op==='切换')switchView(true,item.id);
     else if(op==='打开属性')openDetails();
     else if(op==='编辑路线')beginRoute();
     else if(op==='旋转'){
@@ -1918,9 +2193,75 @@ function runCommand(text,original=text){
   }
 }
 
-const {sync:syncBackdrop,load:loadBackdrop,generate}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus});
+const {sync:syncBackdrop,load:loadBackdrop,generate,remove:clearBackdrop}=setupBackdrop({scene,grid,project:()=>data,save,notify:setStatus,refreshRemoval});
 const blender=setupBlender({notify:setStatus,
   generate:layout=>{seek(time);generate(layout);},load:loadBackdrop,project:()=>data,busy:()=>!!(recorder||routeDraft||playing)});
+function components(asset){
+  const plan=asset?.blueprint;
+  return ['ops','parts'].flatMap(key=>(plan?.[key]||[]).map((row,index)=>({
+    key,index,name:key==='ops'?row.name:row[1],count:key==='parts'?(row[9]??1):1,
+    at:key==='ops'?row.at:row.slice(2,5)
+  })));
+}
+async function removeScene(asset,part){
+  if(!asset||asset!==data.backdrop)throw Error('当前场景已切换，请在场景面板选择要删除的内容。');
+  prepareRemoval();
+  if(!part||components(asset).length===1){
+    clearBackdrop();
+  }else{
+    const plan=structuredClone(asset.blueprint);
+    plan[part.key].splice(part.index,1);
+    await blender.ready();
+    if(asset!==data.backdrop)throw Error('场景已切换，未删除构件。');
+    await blender.buildAI(plan,{preserve:true});
+  }
+  setStatus('已删除「'+(part?.name||asset.name)+'」，可撤销。');
+}
+function refreshRemoval(asset){
+  $('scene-removal').hidden=!asset;
+  const parts=components(asset),list=$('component-list');
+  list.hidden=!parts.length;
+  list.querySelector('summary').textContent='场景构件（'+parts.length+' 组）';
+  list.querySelector('div').replaceChildren(...parts.map(part=>{
+    const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');
+    label.textContent=part.name+(part.count>1?' × '+part.count:'');
+    const pos=document.createElement('small');
+    pos.textContent=(part.at||[]).map(v=>+v.toFixed(2)).join(', ');
+    label.append(pos);button.textContent=parts.length===1?'删除场景':part.count>1?'删除整组':'删除';
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{await removeScene(asset,part);}catch(error){setStatus(error.message);}
+      finally{button.disabled=false;}
+    };
+    row.append(label,button);return row;
+  }));
+}
+$('remove-scene').onclick=()=>removeScene(data.backdrop).catch(error=>setStatus(error.message));
+function removalRequest(text){
+  const match=text.match(/^(?:请)?(?:(?:删除|删掉|移除|清除|清空)(.+?)|把(.+?)(?:删除|删掉|移除|清除|清空))[。！!]?$/);
+  if(!match)return;
+  const name=(match[1]||match[2]).trim(),asset=data.backdrop;
+  if(/^(?:当前的?)?(场景|布景|白模|白模场景)$/.test(name)){
+    if(!asset)throw Error('当前是空白片场。');
+    return {label:'场景「'+asset.name+'」（保留人物、道具和机位）',run:()=>removeScene(asset)};
+  }
+  if(/^(?:当前的?)?(模型|物体|对象)$/.test(name))throw Error('请指明删除对象，例如“删除选中的模型”或“删除当前场景”。');
+  const items=/^(?:当前)?选中(?:的)?(?:对象|模型|物体|角色|道具)$/.test(name)?[active()]:data.items.filter(i=>i.name===name);
+  const parts=components(asset).filter(p=>p.name===name);
+  const whole=asset?.name===name;
+  const total=items.length+parts.length+Number(whole);
+  if(!total)throw Error('未找到「'+name+'」。请使用图层或场景构件中的完整名称。');
+  if(total>1)throw Error('有多个同名对象，请在图层或场景构件中选择要删除的那一项。');
+  if(items.length){
+    const item=items[0],label=item.name;
+    return {label:'图层「'+label+'」',run:()=>{
+      if(item.name!==label)throw Error('图层已改名，请按新名称选择。');
+      removeItem(item);
+    }};
+  }
+  if(!whole&&components(asset).length===1)return {label:'唯一构件「'+name+'」并清空布景',run:()=>removeScene(asset)};
+  return {label:(whole?'场景':'构件')+'「'+name+'」'+(parts[0]?.count>1?'整组 '+parts[0].count+' 件':''),run:()=>removeScene(asset,parts[0])};
+}
 syncBackdrop();
 initializeEditor();initializeIcons();initWorkspace();resizeStage();resizeFilm();lists();draftUi();save();
 transform.detach();stage.classList.add('idle');

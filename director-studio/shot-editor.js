@@ -336,6 +336,16 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
       draft=saved.draft;target=draft;previous=input.value=draft.intro;links=saved.links||[];
       paint();render();
     },
+    addAction(text,example){
+      if(draft.rows.length){
+        const row=target!==draft&&draft.rows.includes(target)?target:draft.rows.at(-1);
+        row.frame=[row.frame,text].filter(Boolean).join('，');
+        render();rows.children[draft.rows.indexOf(row)].children[1].focus();
+      }else{
+        input.value=input.value.trim()?[input.value,text].join(' '):example;
+        paint();input.focus();
+      }
+    },
     fillExample(text){
       // An example replaces the whole prompt, even if it starts with the same camera.
       links=[];input.value=text;paint();input.focus();

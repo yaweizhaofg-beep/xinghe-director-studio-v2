@@ -1,16 +1,18 @@
+import {setupReferences} from './scene/references.js';
 import {sceneFeedback} from './scene/feedback.js';
 import {sceneIntent,validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
 
 import {catalog,chat} from './xinghe-text.js?v=fix1';
-export function setupDialogue({execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
+export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');
   const form=$('command'),home=document.createComment('stage composer');
   form.before(home);
   const history=[],status=$('ai-status'),send=form.querySelector('[type=submit]');
   let pending=false,version=0;
+  const refs=setupReferences(form,notify,()=>pending);
   function close(){
     if(panel.hidden)return;
     home.after(form);
@@ -163,7 +165,7 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
     controls.onsubmit=async event=>{
       event.preventDefault();
       if(pending)return;
-      const check=version,scene=context(),button=controls.querySelector('button');
+      const check=version,scene=currentBackdrop(),button=controls.querySelector('button');
       const waiting=document.createElement('div');
       waiting.className='chat-wait';
       pending=send.disabled=button.disabled=true;
@@ -179,7 +181,7 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
     };
   };
   async function renderScene(blueprint,scene,check,waiting){
-    if(check!==version||JSON.stringify(scene)!==JSON.stringify(context()))throw Error('场景或模型已改变，请重新发送。');
+    if(check!==version||scene!==currentBackdrop())throw Error('当前布景已变动，已暂停替换。');
     waiting.textContent='Blender 正在建模并导出 GLB';
     log.append(waiting);received();
     const started=Date.now();
@@ -199,7 +201,7 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
     show();input.focus({preventScroll:true});
   };
   $('chat-close').onclick=close;
-  $('chat-clear').onclick=()=>{version++;history.length=0;log.replaceChildren();};
+  $('chat-clear').onclick=()=>{version++;history.length=0;refs.clear();log.replaceChildren();};
   $('command').onsubmit=async event=>{
     event.preventDefault();
     $('suggestions').hidden=true;
@@ -207,20 +209,40 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
     let draft;
     try{draft=editor.read();}catch(error){return notify(error.message);}
     const {plan,snapshot}=draft;
-    const text=plan?.text||input.value.trim();
+    let images;
+    try{images=refs.read();}catch(error){return notify(error.message);}
+    if(images.length&&plan)return notify('请分开发送分镜和建模参考图。');
+    const text=plan?.text||input.value.trim()||(images.length?'参考图片搭建可编辑的三维白模场景，保留主体比例和空间布局。':'');
     if(!text)return;
     show();
     if(plan?.shots.some(s=>s.source)){
       let summary;
-      try{summary=editor.updateShots(plan.shots);}
+      try{summary=editor.updateShots(plan.shots,undefined,true);}
       catch(error){message('system',error.message,false);return;}
       message('user',input.value.trim()||text,false);
       input.value='';editor.paint();editor.reset();
       message('system','已同步时间轴\n'+summary,false);
       input.focus({preventScroll:true});return;
     }
-    const scene=context();
-    const fix=!plan&&sceneFeedback(text,scene);
+    if(!plan){
+      let request;
+      try{request=removalRequest(text);}catch(error){message('system',error.message,false);return;}
+      if(request){
+        message('user',text,false);input.value='';editor.paint();
+        const button=document.createElement('button');
+        button.textContent='确认删除'+request.label;
+        button.onclick=async()=>{
+          if(pending)return;
+          pending=send.disabled=button.disabled=true;
+          try{await request.run();message('system','已删除'+request.label+'，可在顶部撤销。',false);}
+          catch(error){message('system',error.message,false);button.disabled=false;}
+          finally{pending=send.disabled=false;}
+        };
+        log.append(button);received();return;
+      }
+    }
+    const scene=context(),originalBackdrop=currentBackdrop();
+    const fix=!images.length&&!plan&&sceneFeedback(text,scene);
     if(fix){
       const check=version;
       message('user',text,false);
@@ -247,16 +269,16 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
       button.textContent='确认调整当前场景';button.onclick=()=>run(button);
       log.append(button);received();return;
     }
-    const build=!plan&&(!mode.hidden||sceneIntent(text,scene.backdrop?.parts));
+    const build=!plan&&(images.length>0||!mode.hidden||sceneIntent(text,scene.backdrop?.parts));
     if(!selected&&!plan){
-      message('system',build?'请先点「选模型」启用文本模型，随后发送描述。AI 规划空间，Blender 建模并回传。':'消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
+      message('system',images.length?'请点「选模型」选择支持图片的视觉模型，参考图已留在输入框。':build?'请先点「选模型」启用文本模型，随后发送描述。AI 规划空间，Blender 建模并回传。':'消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
       return;
     }
     if(selected&&text.length>1000)return message('system','展开预设后超过 1000 字，请分次发送。',false);
     if(selected&&!build)pauseForDirection(text);
-    const payload={text,history:history.slice(),scene,blender:build};
+    const payload={text,history:history.slice(),scene,blender:build,...(images.length?{images}:{})};
     const check=version;
-    message('user',text,!!selected);input.value='';editor.paint();input.focus({preventScroll:true});
+    message('user',text+(images.length?'（附 '+images.length+' 张建模参考图）':''),!!selected);input.value='';editor.paint();input.focus({preventScroll:true});
     if(plan){
       editor.reset();editor.output(log,plan,snapshot);
       if(!selected){
@@ -292,6 +314,7 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
       if(plan)return message('assistant',result?.reply||'已保留分镜，可写入时间轴预演。');
       if(result?.blueprint){
         const blueprint=validateBlueprint(result.blueprint);
+        if(images.length)refs.clear();
         const skipped=result.warnings?.length;
         const partial=result.truncated===true;
         if(partial){
@@ -301,7 +324,7 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
         if(skipped)message('system','以下构件未通过检查，当前布景未改变。可以跳过这些构件生成其余部分，无需再次调用模型。\n'+result.warnings.join('\n'),false);
         let retry=false;
         if(!partial&&!skipped&&build&&$('auto-run').checked){
-          try{await renderScene(blueprint,scene,check,waiting);return;}
+          try{await renderScene(blueprint,originalBackdrop,check,waiting);return;}
           catch(error){
             if(check!==version)return;
             message('system',error.message+' 搭建单已保留，可在此重试 Blender，无需再次调用 AI。',false);
@@ -311,15 +334,26 @@ export function setupDialogue({execute,applyFeedback,frameBridge,blender,context
         message('assistant','将用 Blender 搭建「'+blueprint.name+'」，替换当前布景，保留人物和机位。');
         const run=document.createElement('button');
         run.textContent=retry?'仅重试 Blender':partial?'用已保留的构件生成':skipped?'跳过 '+skipped+' 组并生成其余布景':'确认用 Blender 生成';
+        let target=originalBackdrop;
+        if(target!==currentBackdrop()){
+          target=currentBackdrop();
+          run.textContent='确认将「'+(target?.name||'空白片场')+'」替换为「'+blueprint.name+'」';
+        }
         run.onclick=async()=>{
           if(pending)return;
+          if(target!==currentBackdrop()){
+            target=currentBackdrop();
+            run.textContent='确认将「'+(target?.name||'空白片场')+'」替换为「'+blueprint.name+'」';
+            return;
+          }
           pending=true;run.disabled=send.disabled=true;
-          try{await blender.ready();await renderScene(blueprint,scene,check,waiting);}
+          try{await blender.ready();await renderScene(blueprint,target,version,waiting);}
           catch(error){message('system',error.message,false);run.disabled=false;}
           finally{pending=false;send.disabled=false;}
         };
         log.append(run);received();return;
       }
+      if(images.length)return message('system',result?.reply||'未获得白模方案，请确认所选模型支持图片。参考图已保留。',false);
       if(typeof result?.reply==='string'&&!result.command)return message('assistant',result.reply);
       if(build)throw Error('模型未返回 Blender 搭建数据，原布景已保留，请重试。');
       if(typeof result?.command!=='string'||!result.command.trim()||result.command.length>1000)throw Error('未获得可执行的指令');

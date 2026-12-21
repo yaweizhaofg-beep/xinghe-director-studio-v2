@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
                         length-=len(chunk)
                 subprocess.run([BLENDER,'--background','--factory-startup','--disable-autoexec',
                     '--python-exit-code','1','--python',str(ROOT/'convert.py'),'--',str(source),str(output)],
-                    timeout=100,check=True,cwd=tmp)
+                    timeout=100,check=True,cwd=tmp,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 if output.stat().st_size>128*1024*1024:
                     return self.respond(413,'转换后模型超过 128 MB，请精简网格或纹理。')
                 self.respond(200,output.read_bytes(),'model/gltf-binary')
@@ -91,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                 request.write_bytes(body)
                 subprocess.run([BLENDER,'--background','--factory-startup','--disable-autoexec',
                     '--python-exit-code','1','--python',str(ROOT/'render_job.py'),'--',str(request),str(output)],
-                    timeout=100,check=True,cwd=tmp)
+                    timeout=100,check=True,cwd=tmp,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 self.respond(200,output.read_bytes(),'model/gltf-binary')
         except subprocess.TimeoutExpired:
             self.respond(504,'Blender 生成超时，请简化场景。')

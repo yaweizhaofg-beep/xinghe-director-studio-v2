@@ -27,7 +27,12 @@
 <label>高度 Y<input type="number" step=".1" id="scene-y"></label>
 <label>前后 Z<input type="number" step=".1" id="scene-z"></label>
 <button id="download-scene">导出场景 GLB</button>
-<button id="remove-scene">移除布景</button></details></div>
+</details>
+<div id="scene-removal" hidden>
+<button id="remove-scene">删除当前场景</button>
+<small>保留人物、道具和机位，可撤销</small>
+<details id="component-list" hidden><summary>场景构件</summary><div></div></details>
+</div></div>
 <button id="station">试用车站示例<small>无需模型或插件</small></button>
 <details id="blender-tools"><summary>高级设置</summary>
 <h3>自定义示例</h3><label>布景<select id="build-kind"><option value="station">车站大厅</option><option value="office">办公室</option><option value="palace">宫殿正厅</option></select></label>
@@ -46,21 +51,31 @@
 <details id="snapshots"><summary>场景快照</summary>
 <form id="snapshot-form"><input aria-label="快照名称" maxlength="36" placeholder="快照名称"><button>保存快照</button></form>
 <div id="snapshot-list"></div></details></div><div id="asset-panel" hidden><div id="prop-actions" class="model-actions"><button id="import-prop">↑ 导入 Blender 道具<small>.blend · .glb</small></button><input hidden id="prop-file" type="file" accept=".glb,.blend"><button id="create-prop">＋ 新建方块</button></div><div id="asset-grid"></div></div><div id="camera-panel" hidden><button id="add-camera" title="将当前导演视角保存为新机位">＋ 取当前视角</button><div id="camera-list" aria-label="机位与运镜"></div></div><div id="media-panel" hidden><div id="media"></div></div><div hidden><select id="asset"><option value="adult">成人</option></select><button id="add">添加</button></div></aside>
-<section class="workspace"><div id="stage"><div id="collision-state">碰撞检查准备中…</div><div id="model-state" role="status">正在加载真实人物…</div><div id="labels"></div><canvas id="film-names" hidden></canvas><div class="view-switch segments"><button id="director" aria-pressed="true">导演视角</button><button id="view-camera" aria-pressed="false">机位视角</button></div><div class="view-tools"><button id="clay" aria-pressed="false" title="布景和道具白模，人物保留原色"><i></i>白模</button><button id="top-view">顶视图</button><button id="focus">聚焦</button><button id="reset-view">重置视角</button></div><div id="route-pins"></div><div id="route-tools" hidden><span id="route-hint"></span><label title="路线颜色">颜色 <input type="color" id="route-color"></label><button id="redraw">重画</button><button id="reverse-route">反向</button><button id="delete-route">删除路线</button><button id="undo-point">撤销</button><button id="finish-route">完成</button><button id="cancel-route">取消</button></div><span id="stage-tip">点击选中 · 拖空白旋转 · 右键平移 · 滚轮缩放</span><div class="floating-tools"><div class="tool-group"><button data-mode="translate" aria-pressed="true" title="移动 W">↖<small>移动</small></button><button data-mode="rotate" title="旋转 E">⟳<small>旋转</small></button><button data-mode="scale" title="缩放 R">⤢<small>缩放</small></button><button id="edit-joints" title="调整人物关节">♙<small>关节</small></button><button id="resume-motion" hidden>恢复原轨迹</button><button id="edit-route" hidden>编辑路线</button><button id="details">属性</button></div></div>
+<section class="workspace"><div id="stage"><div id="collision-state">碰撞检查准备中…</div><div id="model-state" role="status">正在加载真实人物…</div><div id="labels"></div><canvas id="film-names" hidden></canvas><div class="view-switch segments"><button id="director" aria-pressed="true">导演视角</button><button id="view-camera" aria-pressed="false" title="右键切换摄像机" aria-haspopup="menu" aria-expanded="false">机位视角</button></div><div class="view-tools"><button id="clay" aria-pressed="false" title="布景和道具白模，人物保留原色"><i></i>白模</button><button id="top-view">顶视图</button><button id="focus">聚焦</button><button id="reset-view">重置视角</button></div><div id="route-pins"></div><div id="route-tools" hidden><span id="route-hint"></span><label title="路线颜色">颜色 <input type="color" id="route-color"></label><button id="redraw">重画</button><button id="reverse-route">反向</button><button id="delete-route">删除路线</button><button id="undo-point">撤销</button><button id="finish-route">完成</button><button id="cancel-route">取消</button></div><span id="stage-tip">点击选中 · 拖空白旋转 · 右键平移 · 滚轮缩放</span><div class="floating-tools"><div class="tool-group"><button data-mode="translate" aria-pressed="true" title="移动 W">↖<small>移动</small></button><button data-mode="rotate" title="旋转 E">⟳<small>旋转</small></button><button data-mode="scale" title="缩放 R">⤢<small>缩放</small></button><button id="edit-joints" title="调整人物关节">♙<small>关节</small></button><button id="resume-motion" hidden>恢复原轨迹</button><button id="edit-route" hidden>编辑路线</button><button id="details">属性</button></div></div>
+<dialog id="action-library" aria-labelledby="actions-heading">
+<div><strong id="actions-heading">人物动作词</strong><button id="actions-close" aria-label="关闭动作词">×</button></div>
+<p>点击填入当前分镜。空白输入框会自动带上机位和时长。双人动作需要两名可见且未锁定的角色。</p>
+<div class="cast-fields"><label>主角<select id="action-a"></select></label><label>搭档<select id="action-b"></select></label></div>
+<input type="search" id="action-filter" placeholder="搜索动作，例如 下楼、挥手、对打" aria-label="搜索动作词">
+<div id="action-options"></div>
+<small>上下楼需要白模楼梯。投掷、踢球等仅表演姿势，不会自动创建或移动道具。</small>
+</dialog>
 <dialog id="models-dialog" aria-labelledby="models-title">
-<div><strong id="models-title">星核文本模型</strong><button id="models-close" aria-label="关闭">×</button></div>
-<p id="models-info">仅连接星核文本服务。员工 Key 只在当前页面使用，刷新后需重新填写。</p>
+<div><strong id="models-title">星核模型</strong><button id="models-close" aria-label="关闭">×</button></div>
+<p id="models-info">参考图建模需选择支持图片输入的模型。员工 Key 只在当前页面使用，刷新后需重新填写。</p>
 <label id="key-line">星核 API Key<input type="password" autocomplete="off" id="star-key" placeholder="输入员工 Key"></label>
-<button id="refresh-all">刷新文本模型</button>
+<button id="refresh-all">刷新模型</button>
 <label>线路<select id="text-route"></select></label>
 <label>模型<select id="text-model"></select></label>
 <p id="models-error" role="status"></p>
 <div><button id="models-clear">清除配置</button><button id="models-save" disabled>保存并启用</button></div>
 </dialog>
 <form id="command">
+<div id="reference-tray" hidden aria-live="polite"></div>
+<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp" id="reference-files">
 <div id="shot-editor" hidden><div id="shot-tools"><div id="global-tags"></div><button type="button" id="shot-add">＋ 分段</button><button type="button" id="shot-camera">移动机位</button></div><div id="shot-rows"></div></div>
 <button type="button" id="skill-add" aria-label="添加光效、运镜或分段" aria-expanded="false">＋</button>
-<div id="skill-menu" hidden><button type="button" data-bank="lighting">光效</button><button type="button" data-bank="movement">运镜</button><button type="button" id="new-white-scene">Blender 白模场景</button><button type="button" id="bridge-example">江南石拱桥示例</button><button type="button" id="new-range">分段编排</button><button type="button" id="move-camera">移动机位</button></div><button type="button" id="model-open" title="选择星核文本模型">选模型</button><button type="button" id="examples" title="查看对话示例">示例</button>
+<div id="skill-menu" hidden><button type="button" data-bank="lighting">光效</button><button type="button" data-bank="movement">运镜</button><button type="button" id="new-white-scene">Blender 白模场景</button><button type="button" id="bridge-example">江南石拱桥示例</button><button type="button" id="new-range">分段编排</button><button type="button" id="move-camera">移动机位</button></div><button type="button" id="reference-add" title="上传建模参考图，也可粘贴或拖入图片">参考图</button><button type="button" id="model-open" title="选择星核模型">选模型</button><button type="button" id="actions-open" aria-haspopup="dialog">动作词</button><button type="button" id="examples" title="查看对话示例">示例</button>
 <button type="button" id="blender-mode" title="退出 Blender 白模模式" hidden>Blender 白模 ×</button><div class="prompt-wrap"><textarea rows="1" id="prompt" aria-label="发送给 AI 导演" placeholder="输入 @ 选择角色、机位、光效或运镜"></textarea></div>
 <button aria-label="发送消息" title="发送（Enter）" type="submit">↑</button>
 <div id="suggestions" hidden></div></form>
@@ -83,4 +98,4 @@
 <label id="auto-line" hidden><input id="auto-run" type="checkbox" checked>直接执行 AI 操作</label>
 <p id="ai-status" role="status"></p>
 </div>
-</section></main><script type="module" src="./studio.js?v=fix1"></script></body></html>
+</section></main><script type="module" src="./studio.js?v=cast3"></script></body></html>

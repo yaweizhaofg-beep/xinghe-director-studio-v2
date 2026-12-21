@@ -21,7 +21,7 @@ export function cameraLayers(list,{selectCamera,locate,lookup,insertShot,changeM
     return input;
   }
   function editDuration(anchor,item,clip){
-    picker.replaceChildren(node('strong','',item.name+' · '+moves[clip.mode][0]));
+    picker.replaceChildren(node('strong','',item.name+' · '+(clip.duelCamera?clip.label:moves[clip.mode][0])));
     const input=durationField(clip.length);
     const apply=node('button','cam-apply','确定');
     apply.type='button';
@@ -125,7 +125,7 @@ export function cameraLayers(list,{selectCamera,locate,lookup,insertShot,changeM
     card.draggable=true;
     const shot={id:c.id,cameraId:item.id,mode:c.mode,length:c.length};
     const chain=node('span','cam-caption');
-    for(const [kind,value] of [['camera',item.name],['movement',moves[c.mode][0]],['duration',seconds(c.length)+'s']]){
+    for(const [kind,value] of [['camera',item.name],['movement',c.duelCamera?c.label:moves[c.mode][0]],['duration',seconds(c.length)+'s']]){
       const tag=node('button','shot-tag','@'+value);
       tag.type='button';tag.disabled=!!item.locked;
       tag.title={camera:'点击切换机位',movement:'点击替换运镜',duration:'点击修改时长'}[kind];

@@ -39,6 +39,7 @@ async function decode(buffer){
   });
   const result=await new GLTFLoader(manager).parseAsync(buffer,'');
   const root=result.scene;
+  root.traverse(n=>{if(n.isMesh)n.receiveShadow=true;});
   const bounds=new T.Box3().setFromObject(root);
   if(bounds.isEmpty())throw Error('文件里没有可显示的模型');
   const group=new T.Group();
@@ -57,7 +58,7 @@ function dispose(group){
   });
 }
 
-export function setupBackdrop({scene,grid,project,save,notify}){
+export function setupBackdrop({scene,grid,project,save,notify,refreshRemoval}){
   const $=id=>document.getElementById(id);
   let current, hash, revision=0;
   function display(group,asset){
@@ -69,6 +70,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     grid.visible=!group;
     $('backdrop-name').textContent=asset?.name||'空白片场';
     $('backdrop-options').hidden=!asset;
+    refreshRemoval(asset);
     if(!asset)$('backdrop-options').open=false;
     if(asset){
       for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
@@ -135,7 +137,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
       notify('已下载原始布景，人物、机位与摆放参数请另存工程');
     }catch(error){notify(error.message);}
   };
-  $('remove-scene').onclick=()=>{
+  function remove(){
     revision++;delete project().backdrop;display(null);save();
   };
   for(const key of ['x','y','z','scale','angle']){
@@ -151,6 +153,8 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     if(!asset){display(null);return;}
     if(asset.layout){display(buildLayout(asset.layout),asset);return;}
     if(current&&asset.hash===hash){
+      refreshRemoval(asset);
+      $('backdrop-name').textContent=asset.name;
       place(asset);
       for(const key of ['x','y','z','scale','angle'])$('scene-'+key).value=asset[key];
       return;
@@ -173,7 +177,7 @@ export function setupBackdrop({scene,grid,project,save,notify}){
     display(group,asset);save();
     notify(asset.name+' · '+width+' × '+depth+' 米 · '+rows+' 排，可撤销');
   }
-  return {sync,load,generate};
+  return {sync,load,generate,remove};
 }
 
 async function modelFile(file,notify){

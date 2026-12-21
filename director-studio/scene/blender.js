@@ -124,7 +124,7 @@ export function setupBlender({notify,load,project,busy,generate}){
   const endpoint='http://127.0.0.1:8765/build';
   const local=['http://127.0.0.1:8764','http://localhost:8764'].includes(location.origin);
   let probeId=0,retryTimer;
-  const guidance=local?'正在自动重连。若一直未连接，请打开「启动空间导演台」恢复服务。':'请展开「高级设置」连接 Blender 插件，或直接导入 GLB 文件。';
+  const guidance=local?'正在自动重连。若仍未连接，请确认已安装 Blender，并从桌面重新打开「空间导演台」。也可以直接导入 GLB。':'请展开「高级设置」连接 Blender 插件，或直接导入 GLB 文件。';
   async function checkConnection(){
     clearTimeout(retryTimer);
     const id=++probeId;
@@ -142,6 +142,15 @@ export function setupBlender({notify,load,project,busy,generate}){
       label.textContent=directory?'已选择联动文件夹':connected?'Blender 已连接':'Blender 未连接';
       help.hidden=!!directory||connected;
       help.textContent=guidance;
+      if(local&&!help.hidden){
+        const link=document.createElement('a');
+        link.href='https://www.blender.org/download/';
+        link.target='_blank';
+        link.rel='noopener';
+        link.style.color='inherit';
+        link.textContent='下载 Blender';
+        help.append(' ',link);
+      }
       $('scene-check').hidden=help.hidden;
       if(local&&!directory&&!connected)retryTimer=setTimeout(()=>{
         if(!$('backdrop-panel').hidden&&!document.hidden)checkConnection();
