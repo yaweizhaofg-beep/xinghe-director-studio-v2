@@ -1,7 +1,7 @@
 import {measureLegs,gaitPose,pathContact} from './gait.js';
 import {spinPose} from './spin-kick.js';
 import {duelPose,fightStance} from './duel.js';
-import {preserveJointVolume} from './skin.js?v=bridge1';
+import {preserveJointVolume} from './skin.js';
 import { clone as cloneSkeleton } from '../../vendor/three/SkeletonUtils.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
 import * as T from '../../vendor/three/three.module.js';

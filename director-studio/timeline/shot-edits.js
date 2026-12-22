@@ -1,4 +1,4 @@
-import {moves,lights,seconds} from '../cinematography.js?v=20261219b';
+import {moves,lights,seconds} from '../cinematography.js';
 import {isFraming} from '../framing-presets.js';
 
 // Build the replacement tracks first. A stale reference, lock or collision must

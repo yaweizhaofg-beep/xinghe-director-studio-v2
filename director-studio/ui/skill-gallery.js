@@ -1,4 +1,4 @@
-import {createDemo} from '../scene/move-demo.js?v=20261219a';
+import {createDemo} from '../scene/move-demo.js';
 
 // Explicit atlas positions keep search, reordering and filtering independent of the art.
 const portraits=['rembrandt','window','rim','golden','moon','neon','low','high','top','silhouette','three','beauty'];

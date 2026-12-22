@@ -1,4 +1,4 @@
-import {icon} from './icons.js?v=cinema1';
+import {icon} from './icons.js';
 
 export function cameraViewMenu(anchor,{enabled,cameras,current,manual,choose}){
   const menu=document.createElement('div');

@@ -1,14 +1,14 @@
 import {setupReferences} from './scene/references.js';
 import {connectionRequest,describeBlender} from './scene/blender-link.js';
 import {sceneFeedback} from './scene/feedback.js';
-import {sceneIntent,validateBlueprint} from './scene/chat-layout.js?v=fix1';
-import {highlight} from './shot-editor.js?v=20261219b';
-import {directorEndpoint} from './ai-config.js?v=star1';
+import {sceneIntent,validateBlueprint} from './scene/chat-layout.js';
+import {highlight} from './shot-editor.js';
+import {directorEndpoint} from './ai-config.js';
 import {directingBrief,briefSpec} from './director-plan.js';
 import {reviewTags} from './ui/plan-tags.js';
 import {lightingRequest} from './timeline/shot-lighting.js';
 
-import {catalog,chat} from './xinghe-text.js?v=fix1';
+import {catalog,chat} from './xinghe-text.js';
 export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
   const $=id=>document.getElementById(id);
   const panel=$('dialogue'),log=$('messages'),input=$('prompt'),toggle=$('chat-toggle');

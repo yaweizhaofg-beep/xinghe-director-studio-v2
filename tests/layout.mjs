@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import {parseLayout,buildLayout,validLayout} from '../director-studio/scene/layout.js';
-const current=parseLayout('帮我生成白模办公室，宽16米，进深24米，4排');
-assert.deepEqual(current,{kind:'office',width:16,depth:24,rows:4});
-assert.deepEqual(parseLayout('把排数改为5排',current),{...current,rows:5});
-assert.equal(parseLayout('让小林走到车站门口'),undefined);
-assert.throws(()=>parseLayout('生成办公室，宽61米'));
-assert.throws(()=>parseLayout('生成办公室，深14.5米'));
-assert.equal(validLayout({...current,rows:30}),false);
+import {buildLayout,validLayout} from '../director-studio/scene/layout.js';
+const current={kind:'office',width:16,depth:24,rows:4};
+assert.ok(validLayout(current));
+for(const change of [{width:61},{depth:14.5},{rows:30},{kind:'unknown'}]){
+  assert.equal(validLayout({...current,...change}),false);
+  assert.throws(()=>buildLayout({...current,...change}),/场景参数无效/);
+}
 for(const kind of ['office','palace','station']){
  const scene=buildLayout({...current,kind});
  assert.ok(scene.children.length>2);

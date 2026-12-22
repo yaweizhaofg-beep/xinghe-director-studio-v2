@@ -1,6 +1,6 @@
-import {T} from './scene.js?v=sequence1';
-import {phase} from '../timeline/sequence.js?v=20261219a';
-import {lights} from '../cinematography.js?v=20261219b';
+import {T} from './scene.js';
+import {phase} from '../timeline/sequence.js';
+import {lights} from '../cinematography.js';
 
 export function overheadOffset(offset){
   const angle=Math.atan2(offset.x,offset.z),pitch=T.MathUtils.degToRad(70);

@@ -1,15 +1,16 @@
-"""Loopback-only web server for the director's public files."""
+"""One loopback server for the director's public files and local Blender API."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 import socket
 import sys
 
+import blender_jobs
 import blender_link
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'blender'))
-from bridge import Handler, ORIGINS
+ADDRESS = ('127.0.0.1', 8764)
+HOSTS = {f'{host}:{ADDRESS[1]}' for host in (ADDRESS[0], 'localhost')}
 
 
 class StudioServer(ThreadingHTTPServer):
@@ -22,19 +23,22 @@ class StudioServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-class Site(Handler, SimpleHTTPRequestHandler):
+class Site(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
-    def do_GET(self):
-        SimpleHTTPRequestHandler.do_GET(self)
-
-    def allowed(self):
-        origin = self.headers.get('Origin')
-        return origin in ORIGINS and origin == 'http://' + self.headers.get('Host', '')
+    def respond(self, code, data=b'', mime='text/plain; charset=utf-8'):
+        if isinstance(data, str):
+            data = data.encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self):
-        if not self.allowed():
+        host = self.headers.get('Host')
+        if host not in HOSTS or self.headers.get('Origin') != 'http://' + host:
             return self.respond(403)
         if self.path in ('/api/blender/status', '/api/blender/reconnect', '/api/blender/choose'):
             if self.headers.get_content_type() != 'application/json' or self.headers.get('Content-Length', '0') != '0':
@@ -47,13 +51,23 @@ class Site(Handler, SimpleHTTPRequestHandler):
             return self.respond(200, json.dumps(result), 'application/json')
         if self.path not in ('/api/blender/build', '/api/blender/convert'):
             return self.respond(404)
-        self.executable, _ = blender_link.discover()
-        if not self.executable:
+        convert = self.path.endswith('/convert')
+        expected = 'application/octet-stream' if convert else 'application/json'
+        if self.headers.get_content_type() != expected:
+            return self.respond(403)
+        executable, _ = blender_link.discover()
+        if not executable:
             return self.respond(503, '找不到可用的 Blender。请在 AI 对话中点「选择 Blender」。')
-        super().do_POST()
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            return self.respond(400, '请求长度无效')
+        self.connection.settimeout(30)
+        code, data = blender_jobs.process(executable, self.rfile, length, convert=convert)
+        return self.respond(code, data, 'model/gltf-binary' if code == 200 else 'text/plain; charset=utf-8')
 
     def send_head(self):
-        if self.headers.get('Host') not in ('127.0.0.1:8764', 'localhost:8764'):
+        if self.headers.get('Host') not in HOSTS:
             return self.send_error(403)
         path = Path(self.translate_path(self.path)).resolve()
         try:
@@ -73,9 +87,9 @@ class Site(Handler, SimpleHTTPRequestHandler):
         return self.send_error(404)
 
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Cache-Control', 'no-store' if self.command == 'POST' else 'no-cache')
         super().end_headers()
 
 
 if __name__ == '__main__':
-    StudioServer(('127.0.0.1', 8764), Site).serve_forever()
+    StudioServer(ADDRESS, Site).serve_forever()

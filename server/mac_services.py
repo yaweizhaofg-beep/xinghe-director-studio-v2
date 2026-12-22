@@ -1,4 +1,4 @@
-"""Manage the web and Blender services in the current macOS user's GUI domain."""
+"""Manage the director's local service in the current macOS user's GUI domain."""
 import os
 from pathlib import Path
 import plistlib
@@ -34,7 +34,7 @@ def manage(mode):
     if mode != 'stop':
         # launchd cannot rely on access to the user's Documents folder.
         (RUNTIME / 'server').mkdir(parents=True, exist_ok=True)
-        for file in ['server/local_site.py', 'server/blender_link.py', 'index.html']:
+        for file in ['server/local_site.py', 'server/blender_link.py', 'server/blender_jobs.py', 'index.html']:
             shutil.copy2(ROOT / file, RUNTIME / file)
         for folder in ['blender', 'director-studio', 'vendor', 'guide']:
             shutil.copytree(ROOT / folder, RUNTIME / folder, dirs_exist_ok=True,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {programCamera,cameraSequence} from '../director-studio/timeline/sequence.js';
 import {compilePlan,parseRanges,lights,moves,parseCameraTags,retime} from '../director-studio/cinematography.js';
-import {T} from '../director-studio/scene/scene.js?v=sequence1';
+import {T} from '../director-studio/scene/scene.js';
 import {sampleShots,sceneLighting} from '../director-studio/scene/shot-preview.js';
 
 const camera={name:'副机位',pos:[1.251,2,7],target:[0,1,0],focal:35,duration:6};

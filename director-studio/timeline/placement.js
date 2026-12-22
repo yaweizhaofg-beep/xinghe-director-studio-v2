@@ -1,5 +1,5 @@
-import {clipsFor,routeClips} from './sequence.js?v=20261219a';
-import {seconds} from '../cinematography.js?v=20261219b';
+import {clipsFor,routeClips} from './sequence.js';
+import {seconds} from '../cinematography.js';
 
 // Count authored material, not the empty six-second ruler of a new project.
 export function timelineInfo(items){

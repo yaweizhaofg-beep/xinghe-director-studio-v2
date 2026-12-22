@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {parseCommand,compileSteps,planApproach,keepIndependentClips,verifyDirection} from '../director-studio/commands.js';
-import {poseNames} from '../director-studio/scene/scene.js?v=sequence1';
+import {poseNames} from '../director-studio/scene/scene.js';
 
 const actors=['小林','小包','小林子','角色B'].map((name,i)=>({
   name,pos:[i*2,0,0],path:[],pose:'stand',yaw:-Math.PI/2

@@ -1,4 +1,4 @@
-import {backdropCheck,supportHeight} from './backdrop-collision.js?v=bridge1';
+import {backdropCheck,supportHeight} from './backdrop-collision.js';
 import * as T from '../../vendor/three/three.module.js';
 const V=()=>new T.Vector3();
 const parts={torso:'上身',pelvis:'髋部',head:'头部',upperarm:'上臂',forearm:'前臂',hand:'手',thigh:'大腿',calf:'小腿',foot:'脚'};

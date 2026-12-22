@@ -2,9 +2,9 @@
 import os
 import sys
 import webbrowser
-from local_site import Site, StudioServer
+from local_site import ADDRESS, Site, StudioServer
 
-URL = 'http://127.0.0.1:8764/'
+URL = 'http://%s:%d/' % ADDRESS
 
 
 if __name__ == '__main__':
@@ -12,7 +12,7 @@ if __name__ == '__main__':
     if sys.stderr is None:
         sys.stderr = open(os.devnull, 'w')
     try:
-        site = StudioServer(('127.0.0.1', 8764), Site)
+        site = StudioServer(ADDRESS, Site)
     except OSError as error:
         from urllib.request import build_opener, ProxyHandler
         with build_opener(ProxyHandler({})).open(URL, timeout=2) as response:

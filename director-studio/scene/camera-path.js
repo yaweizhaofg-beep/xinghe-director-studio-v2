@@ -1,4 +1,4 @@
-import {routeClips,routePhase} from '../timeline/sequence.js?v=20261219a';
+import {routeClips,routePhase} from '../timeline/sequence.js';
 
 // Handles are local offsets, so moving a knot or duplicating a camera preserves the curve.
 export const offset=(a,b,k=1)=>a.map((v,i)=>v+k*b[i]);

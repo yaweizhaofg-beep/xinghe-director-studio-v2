@@ -1,6 +1,6 @@
-import {compilePlan,moves,lights,seconds} from './cinematography.js?v=20261219b';
+import {compilePlan,moves,lights,seconds} from './cinematography.js';
 import {formatStoryboard,overlays} from './storyboard-tags.js';
-import {joins,joinId} from './transitions.js';
+import {joinId} from './transitions.js';
 import {isShoulder} from './framing-presets.js';
 import {performance as stagePerformance} from './timeline/performance.js';
 import {pairs} from './timeline/duel.js';

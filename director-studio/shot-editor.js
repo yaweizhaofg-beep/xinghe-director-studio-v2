@@ -1,6 +1,6 @@
-import {inlinePrompt} from './ui/inline-prompt.js?v=20261219b';
-import {mentions} from './ui/mentions.js?v=20261219b';
-import {skillGallery} from './ui/skill-gallery.js?v=20261219b';
+import {inlinePrompt} from './ui/inline-prompt.js';
+import {mentions} from './ui/mentions.js';
+import {skillGallery} from './ui/skill-gallery.js';
 import {categoryOf,frames} from './framing-presets.js';
 import {joins,joinPrompt,readJoin} from './transitions.js';
 import {compileStoryboard} from './director-plan.js';
@@ -8,7 +8,7 @@ import {editStoryboard,retimeShot} from './storyboard-tags.js';
 import {renderShotTags,editFieldTag,joinChip} from './ui/plan-tags.js';
 import {placementText} from './timeline/placement.js';
 import {lightIndex} from './timeline/shot-lighting.js';
-import {banks,labels,compilePlan,cameraTag,parseCameraTags,seconds} from './cinematography.js?v=20261219b';
+import {banks,labels,compilePlan,cameraTag,parseCameraTags,seconds} from './cinematography.js';
 const $=id=>document.getElementById(id);
 const tagBanks={...banks,transition:joins};
 function button(text,click,kind){

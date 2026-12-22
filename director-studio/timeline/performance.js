@@ -1,6 +1,6 @@
 import {blocking,gestures} from './blocking.js';
-import {compileSteps,planApproach,keepIndependentClips} from '../commands.js?v=cast2';
-import {routeClips} from './sequence.js?v=20261219a';
+import {compileSteps,planApproach,keepIndependentClips} from '../commands.js';
+import {routeClips} from './sequence.js';
 
 // A replacement route (including an explicit empty path) invalidates its old
 // arrival actions even if retiming has moved them past the end of the new shot.

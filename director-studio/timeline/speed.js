@@ -1,4 +1,4 @@
-import {routeClips} from './sequence.js?v=20261219a';
+import {routeClips} from './sequence.js';
 
 const epsilon=1e-7;
 export const normalLength=c=>Number.isFinite(c.normalLength)&&c.normalLength>0?c.normalLength:c.length;

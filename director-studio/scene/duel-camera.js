@@ -1,5 +1,5 @@
 import * as T from '../../vendor/three/three.module.js';
-import {phase} from '../timeline/sequence.js?v=20261219a';
+import {phase} from '../timeline/sequence.js';
 import {actionTiming} from './duel.js';
 
 // Phase, bearing about the line of action, elevation, distance at 26 mm,

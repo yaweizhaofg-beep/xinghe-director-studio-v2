@@ -4,25 +4,13 @@
 
 [打开网页版](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/) · [用户指南](guide/) · [技术交接](docs/DEVELOPER.md)
 
-## 武打导演 Skill
+**当前版本统一维护在 `main`。** Windows 和 macOS 共用同一套编辑器、工程格式和 Blender 接口。换电脑时下载 `main` 或在仓库根目录执行 `git pull --ff-only origin main` 更新本地 `main`。
 
-在导演台点 **动作词 → 组合分镜 → 威亚快打 · 8秒**，选择两名角色即可试拍。也可以复制[预演提示词](.agents/skills/xinghe-fight-director/references/wire-8s.txt)，替换为工程中的角色和机位名。
+## 启动导演台
 
-用 Codex 打开仓库时，可调用 [`$xinghe-fight-director`](.agents/skills/xinghe-fight-director/SKILL.md) 优化武打提示词、编排时间码或排查动作问题。导演台在优化武打提示词和生成分镜时使用同一套编排规则。在线优化需要连接模型，手写分镜可在本地预演。
-
-修改 Skill 的 `references/directing.md` 或 `references/beats.md` 后运行 `node scripts/sync-fight-skill.mjs`，并提交生成的 `director-studio/fight-skill.js`。运行 `node tests/director-plan.mjs` 检查规则同步和分镜编译。
-
-## 石桥对打 · 一个机位拍完 15 秒
-
-1. 准备「小红」「小蓝」和「机位1」，让两人站在桥面上，中间留出通道。也可以把示例中的名字换成图层里的实际名称。
-2. 复制[单机位分镜](director-studio/examples/石桥单机位对打.txt)到导演对话框，退出白模建模模式后发送，写入时间轴并预演。每段 5 秒，段内时间从 0 开始。
-3. 时间轴会显示双方的「接近对手」路线和七段运镜。已有手动画线时会沿用原路线，请检查终点间距。已有自动接近路线的旧工程可直接重播。
-
-这版修复了远距离原地出拳和上桥时脚碰台阶导致回退的问题。示例使用一个机位，以横移、环绕和推近表现攻防，保留原有双机位示例。碰到真实障碍仍会停下，自动接近不包含绕障寻路。
-
-## Windows 启动
-
-双击「启动空间导演台.cmd」，浏览器会打开 http://127.0.0.1:8764/ 。使用期间保留命令窗口，关闭窗口即可停止服务。启动器依次尝试 Codex 自带的 Python、常见安装目录中 Blender 自带的 Python 和系统 Python 3。未安装 Blender 时仍可使用网页编辑器。
+- **Windows**　双击「启动空间导演台.cmd」，浏览器会打开 http://127.0.0.1:8764/ 。使用期间保留命令窗口，关闭窗口即可停止服务。启动器依次尝试 Codex 自带的 Python、常见安装目录中 Blender 自带的 Python 和系统 Python 3。未安装 Blender 时仍可使用网页编辑器。
+- **macOS**　双击「启动空间导演台.command」，浏览器打开后可以关闭终端。要在登录 Mac 后自动运行，可在仓库根目录执行一次 `/usr/bin/python3 -B server/mac_services.py login`。本地服务由当前用户的 launchd 管理。运行副本位于 `~/Library/Application Support/XingheDirector/runtime`。更新源代码后重新双击启动文件即可同步。双击「停止空间导演台.command」可停止服务并取消登录启动，不清除浏览器内的工程。
+- **网页版**　点上方「打开网页版」即可安排动作、机位和光效。本机 Blender 自动连接需要运行本地版。
 
 ## 自动连接 Blender
 
@@ -30,72 +18,15 @@
 2. 打开「AI 对话」，顶部显示实际检测到的 Blender 版本。首次未找到时点「选择 Blender」，在系统窗口选中已安装的 `blender.exe` 或 `Blender.app`。选择结果只保存在这台电脑。
 3. 也可以在对话框发送「连接 Blender」或「重连 Blender」。检查在本机完成，无需模型或积分。点「试用江南石拱桥示例」再点「生成白模」可验证建模和回传，生成会替换布景，可撤销。
 
-建模时 Blender 在后台运行，无需手动打开 Blender 窗口。自由描述建模仍需配置文本模型。GitHub Pages 网页版可使用文件夹插件联动，自动连接请打开本地版。切换到另一台电脑后需在新电脑安装 Blender，工程文件和程序路径不会随 Git 同步。
+建模时 Blender 在后台运行，无需手动打开 Blender 窗口。自由描述建模仍需配置文本模型。GitHub Pages 网页版可使用文件夹插件联动。在新电脑上需要单独安装 Blender。
 
 换电脑时，先在原电脑点击「保存工程」导出文件，再在新电脑点击「打开工程文件」。浏览器本地工程不会随 Git 仓库同步。
 
-## 双机位武打预演
-
-在场景中准备「机位1」「机位2」「角色A」「角色B」，选择开阔场地。点「示例」里的「双机位武打 · 俯拍与环绕」填入[完整提示词](director-studio/examples/双机位俯拍提示词.txt)，发送后点「写入时间轴」，再点「播放预演」。每段的动作时间从 0 秒重新计算。
-
-| 时间 | 机位 | 动作与运镜 |
-| --- | --- | --- |
-| 0–4 秒 | 机位1 | 高位俯拍推进，横移跟随侧踢 |
-| 4–8 秒 | 机位2 | 低位环绕俯身回旋踢，斜向推近肘击 |
-| 8–12 秒 | 机位1 | 俯拍扫腿和腾空动作，升高拉远 |
-
-右键「机位视角」可切换机位，右键动作片段可调速。更多用法见[人物动作提示词](docs/人物动作提示词.md)。
-
-## Blender 4.5 联动
-
-[安装和使用](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/#blender) · [插件 ZIP](blender/xinghe-stage.zip)
-
-macOS 可以双击「启动空间导演台.command」，浏览器打开后可以关闭终端。要在登录 Mac 后自动运行，可在仓库根目录执行一次 `/usr/bin/python3 -B server/mac_services.py login`。本地服务由当前用户的 launchd 管理。运行副本位于 `~/Library/Application Support/XingheDirector/runtime`。更新源代码后重新双击启动文件即可同步。双击「停止空间导演台.command」可停止服务并取消登录启动，不清除浏览器内的工程。
-
-开发时在仓库根目录运行 `python3 server/local_site.py` 即可同时提供网页与建模服务。只监听本机 8764 端口，建模请求仅接受同源本地页面。支持用环境变量 BLENDER_BIN 指定完整路径。运行 `python3 -B tests/blender-link.py --real` 可用已安装的 Blender 测试真实建模和回传。
-
-无需密钥即可点「＋ → 江南石拱桥示例」，改桥宽后生成。示例读取 [搭建单](director-studio/examples/jiangnan.json)，重新生成会替换当前布景。接入模型后可以说「把望月桥加宽到 5 米」，通过局部参数更新保留其他结构。模型可以组合路径扫掠、路径阵列、剖面旋转、多边形拉伸及多截面放样。Blender 插件支持选中参数对象修改属性后重建。
-
-在仓库根目录运行 `blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python tests/jiangnan.py -- ../outputs --preview` 可复测桥洞净空、桥顶标高、桥宽重建并导出工程、GLB 与渲染图。使用独立输出目录以免覆盖同名文件。
-
-在线部署可用文件夹联动。在 Blender 4.5 中安装 1.2.2 版插件，网页和插件选择相同的专用目录。插件更新后从仓库根目录运行 `cd blender && zip -X xinghe-stage.zip xinghe_stage/__init__.py xinghe_stage/freeform.py xinghe_stage/parametric.py`。每个文件夹同时供一个网页和一个 Blender 工程使用。AI 搭建单使用 freeform 类型，最多 100 组基础构件（展开后 320 件）和 64 组参数操作，另有几何复杂度限制。插件只执行内置几何操作。模型不会提供可执行代码。旧版三种模板的搭建单仍然兼容。
-
-## 2.0 入口
+## 工程与模型设置
 
 - 新工程默认打开 Blender 车站大厅。左侧「场景」可替换或移除 GLB。预演时会检测人物与场景的碰撞，遇到阻挡时请调整站位或路线。
 - 点「连接模型」，输入星核员工 Key，刷新文本模型并选择线路和模型，点「保存并启用」。发送后右侧自动展开对话，显示回复和执行结果。点右上角「AI 对话」、对话栏双箭头或按 Esc 可收起，本页记录会保留。收起期间收到新消息会显示橙点。取消勾选「直接执行 AI 操作」可改为先确认。发送时会提交场景摘要和近期对话，按星核积分计费。密钥仅在当前页面使用，刷新后需重新连接。未连接时会保留原文并提示连接，手动填写的分镜标签仍可直接编排和预演。 [技术接入说明](server/README.md)
-- 图层下可保存场景快照。工程、快照、素材与 1.0 分开存储。跨设备请导出 JSON，并另带自定义 GLB 和素材。
-- 代码入口见 director-studio/studio.js，指令解析见 commands.js，对话适配见 dialogue.js，场景存取见 scene/backdrop.js。models/station.glb 为 Blender 4.5 制作的项目示例。
-
-## 使用
-
-运行 `python3 -m http.server 8000`，在桌面浏览器打开 http://localhost:8000/ 。工程保存在当前浏览器，也可保存为 JSON 备份。使用「机位视角」预览录制画面。
-
-## 代码导航
-
-| 目录或入口 | 内容 |
-|---|---|
-| index.html、director-studio/studio.js | 编辑器页面和交互入口 |
-| director-studio/scene/ | 场景、人物骨骼与关节限位、道具、碰撞 |
-| director-studio/timeline/ | 动作、路径和运镜的时间计算 |
-| director-studio/ui/ | 样式与图标 |
-| vendor/ | Three.js 运行库和第三方许可 |
-| guide/ | 面向使用者的图文说明 |
-| docs/ | 面向开发者的交接和验收说明 |
-
-## Demo 交接
-
-- [打开可视化导演台](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/)
-- [使用者产品说明（支持打印为 PDF）](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/)
-- [开发交接：启动、模块、数据、验收与限制](docs/DEVELOPER.md)
-
-人物来源及授权范围见 [模型清单](director-studio/models/SOURCES.json)。
-
-## 白模与画布搭建
-
-- 用 Blender 搭建带拱窗的咖啡馆白模，左边吧台，后方是通向夹层的楼梯。可继续输入「把楼梯移到右边」。
-- scene/clay.js 在渲染时仅临时替换布景和道具表面，人物保留原色，保留原材质、操作手柄及路线。导出走同一次机位渲染。预演中途暂停可录制该时间区间，按当前工程重播，不缓存旧视频帧。
-- 时间轴动作的关节微调存入片段 pose。回归测试使用 node tests/layout.mjs、node tests/commands.mjs、node tests/cinematography.mjs 与 node tests/director-api.mjs。
+- 图层下可保存场景快照。跨设备请导出 JSON，并另带自定义 GLB 和素材。
 
 ## 口语描述与分镜优化
 
@@ -123,6 +54,50 @@ macOS 可以双击「启动空间导演台.command」，浏览器打开后可以
 向模型请求武打分镜时，导演台按每镜的动作表生成时间标签。每拍只有一位出招人，另一人按指定或默认方式防守。两人一起做的动作可写「对峙试探」「撤步再进」「收势后撤」「同时出拳定格」。后两种用于最后一拍。开头根据站距自动接近，交手期间没有独立的双人跑动路线。建议用机位1的「俯拍」交代双方位置，用机位2的「低机位」全景拍扫腿。
 
 直接粘贴完整机位标签可以本地写入时间轴。展开后的分镜超过 1000 字时仅在本地解析。需要重新优化已有分镜时，用「＋ → 优化提示词」再发送，原文限 1000 字。
+
+## 武打导演 Skill
+
+在导演台点 **动作词 → 组合分镜 → 威亚快打 · 8秒**，选择两名角色即可试拍。也可以复制[预演提示词](.agents/skills/xinghe-fight-director/references/wire-8s.txt)，替换为工程中的角色和机位名。
+
+用 Codex 打开仓库时，可调用 [`$xinghe-fight-director`](.agents/skills/xinghe-fight-director/SKILL.md) 优化武打提示词、编排时间码或排查动作问题。导演台在优化武打提示词和生成分镜时使用同一套编排规则。在线优化需要连接模型，手写分镜可在本地预演。
+
+修改 Skill 的 `references/directing.md` 或 `references/beats.md` 后运行 `node scripts/sync-fight-skill.mjs`，并提交生成的 `director-studio/fight-skill.js`。运行 `node tests/director-plan.mjs` 检查规则同步和分镜编译。
+
+## 石桥对打 · 一个机位拍完 15 秒
+
+1. 准备「小红」「小蓝」和「机位1」，让两人站在桥面上，中间留出通道。也可以把示例中的名字换成图层里的实际名称。
+2. 复制[单机位分镜](director-studio/examples/石桥单机位对打.txt)到导演对话框，退出白模建模模式后发送，写入时间轴并预演。每段 5 秒，段内时间从 0 开始。
+3. 时间轴会显示双方的「接近对手」路线和七段运镜。已有手动画线时会沿用原路线，请检查终点间距。已有自动接近路线的旧工程可直接重播。
+
+示例使用一个机位，以横移、环绕和推近表现攻防。碰到真实障碍仍会停下，自动接近不包含绕障寻路。
+
+## 双机位武打预演
+
+在场景中准备「机位1」「机位2」「角色A」「角色B」，选择开阔场地。点「示例」里的「双机位武打 · 俯拍与环绕」填入[完整提示词](director-studio/examples/双机位俯拍提示词.txt)，发送后点「写入时间轴」，再点「播放预演」。每段的动作时间从 0 秒重新计算。
+
+| 时间 | 机位 | 动作与运镜 |
+| --- | --- | --- |
+| 0–4 秒 | 机位1 | 高位俯拍推进，横移跟随侧踢 |
+| 4–8 秒 | 机位2 | 低位环绕俯身回旋踢，斜向推近肘击 |
+| 8–12 秒 | 机位1 | 俯拍扫腿和腾空动作，升高拉远 |
+
+右键「机位视角」可切换机位，右键动作片段可调速。更多用法见[人物动作提示词](docs/人物动作提示词.md)。
+
+## 白模与画布搭建
+
+- 用 Blender 搭建带拱窗的咖啡馆白模，左边吧台，后方是通向夹层的楼梯。可继续输入「把楼梯移到右边」。
+- scene/clay.js 在渲染时仅临时替换布景和道具表面，人物保留原色，保留原材质、操作手柄及路线。导出走同一次机位渲染。预演中途暂停可录制该时间区间，按当前工程重播，不缓存旧视频帧。
+- 时间轴动作的关节微调存入片段 pose。
+
+## Blender 4.5 联动
+
+[安装和使用](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/#blender) · [插件 ZIP](blender/xinghe-stage.zip)
+
+无需密钥即可点「＋ → 江南石拱桥示例」，改桥宽后生成。示例读取 [搭建单](director-studio/examples/jiangnan.json)，重新生成会替换当前布景。接入模型后可以说「把望月桥加宽到 5 米」，通过局部参数更新保留其他结构。模型可以组合路径扫掠、路径阵列、剖面旋转、多边形拉伸及多截面放样。Blender 插件支持选中参数对象修改属性后重建。
+
+在仓库根目录运行 `blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python tests/jiangnan.py -- ../outputs --preview` 可复测桥洞净空、桥顶标高、桥宽重建并导出工程、GLB 与渲染图。使用独立输出目录以免覆盖同名文件。
+
+在线部署可用文件夹联动。在 Blender 4.5 中安装 1.2.2 版插件，网页和插件选择相同的专用目录。插件更新后从仓库根目录运行 `cd blender && zip -X xinghe-stage.zip xinghe_stage/__init__.py xinghe_stage/freeform.py xinghe_stage/parametric.py`。每个文件夹同时供一个网页和一个 Blender 工程使用。AI 搭建单使用 freeform 类型，最多 100 组基础构件（展开后 320 件）和 64 组参数操作，另有几何复杂度限制。插件只执行内置几何操作。模型不会提供可执行代码。旧版三种模板的搭建单仍然兼容。
 
 ## 机位路径与运镜防抖
 
@@ -197,3 +172,23 @@ macOS 可以双击「启动空间导演台.command」，浏览器打开后可以
 ```
 
 光效与运镜的分类、起止构图和光源描述参考 BytePlus-SA Ark Director 的 [灯光预设](https://github.com/byteplus-sa/ark-director/tree/main/.agents/skills/seedance-lighting-presets) 和 [摄影机预设](https://github.com/byteplus-sa/ark-director/tree/main/.agents/skills/seedance-camera-presets)。中文提示词与场景预演在本项目实现，运行无需访问 GitHub。
+
+## 代码导航
+
+| 目录或入口 | 内容 |
+|---|---|
+| index.html、director-studio/studio.js | 编辑器页面和交互入口 |
+| director-studio/scene/ | 场景、人物骨骼与关节限位、道具、碰撞 |
+| director-studio/timeline/ | 动作、路径和运镜的时间计算 |
+| director-studio/ui/ | 样式与图标 |
+| server/ | 本地网页、Blender 发现和任务执行，可选的模型代理 |
+| blender/ | 建模、文件转换及 Blender 插件 |
+| .agents/skills/ | 武打导演 Skill 和编排规则 |
+| tests/ | 动作、运镜、分镜与本机服务回归测试 |
+| vendor/ | Three.js 运行库和第三方许可 |
+| guide/ | 面向使用者的图文说明 |
+| docs/ | 面向开发者的交接和验收说明 |
+
+开发时在仓库根目录运行 `python3 server/local_site.py` 即可同时提供网页与建模服务。只监听本机 8764 端口，建模请求仅接受同源本地页面。支持用环境变量 BLENDER_BIN 指定完整路径。运行 `python3 -B tests/blender-link.py --real` 可用已安装的 Blender 测试真实建模和回传。
+
+人物来源及授权范围见 [模型清单](director-studio/models/SOURCES.json)。

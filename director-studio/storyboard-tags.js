@@ -1,4 +1,4 @@
-import {lights,moves,compilePlan,cameraTag,retime,seconds} from './cinematography.js?v=20261219b';
+import {lights,moves,compilePlan,cameraTag,retime,seconds} from './cinematography.js';
 import {frames,isFraming,isShoulder} from './framing-presets.js';
 import {joins} from './transitions.js';
 

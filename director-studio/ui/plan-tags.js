@@ -1,7 +1,7 @@
-import {lights,moves,seconds} from '../cinematography.js?v=20261219b';
+import {lights,moves,seconds} from '../cinematography.js';
 import {joins} from '../transitions.js';
 import {frames,isFraming,isShoulder} from '../framing-presets.js';
-import {portrait} from './skill-gallery.js?v=20261219b';
+import {portrait} from './skill-gallery.js';
 import {actionText,scanTags,tagChoices,tagLabels,overlays,revisePromptTag} from '../storyboard-tags.js';
 
 const el=(tag,text='')=>{const node=document.createElement(tag);node.textContent=text;return node;};

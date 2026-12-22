@@ -1,6 +1,6 @@
 import * as T from '../../vendor/three/three.module.js';
 import {frames,isFraming,isShoulder} from '../framing-presets.js';
-import {phase} from '../timeline/sequence.js?v=20261219a';
+import {phase} from '../timeline/sequence.js';
 
 const up=new T.Vector3(0,1,0);
 const vector=(x,y,z)=>new T.Vector3(x,y,z);

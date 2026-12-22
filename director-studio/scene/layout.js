@@ -3,24 +3,8 @@ export const templates={station:'车站大厅',office:'办公室',palace:'宫殿
 export function validLayout(v){
   return v&&Object.hasOwn(templates,v.kind)&&[['width',12,60],['depth',14,80],['rows',2,10]].every(([k,min,max])=>Number.isInteger(v[k])&&v[k]>=min&&v[k]<=max);
 }
-export function parseLayout(text,prior){
-  const s=text.replace(/\s+/g,'');
-  const name=s.match(/办公室|办公区|车站大厅|车站|候车厅|宫殿正厅|宫殿|大殿/)?.[0];
-  const change=/调整|改成|改为|改到|调到|加宽|调整为/.test(s);
-  if(!name&&!(prior&&change&&/宽|深|排|长/.test(s)))return;
-  if(!/搭建|创建|生成|布置|新建|做个|做一个|切换到|换成/.test(s)&&!change)return;
-  const kind=!name?prior.kind:/办公室|办公区/.test(name)?'office':/宫殿|大殿/.test(name)?'palace':'station';
-  const layout=prior?.kind===kind?{...prior}:{kind,width:20,depth:24,rows:4};
-  if(/\d+\.\d+/.test(s))throw Error('尺寸和排数请使用整数');
-  const pair=s.match(/(\d+)米?[×xX*](\d+)/);
-  const values=[s.match(/宽(?:度)?(?:调整为|改到|改为|改成|为|到)?(\d+)/)?.[1]??pair?.[1],
-    s.match(/(?:深|长|进深)(?:度)?(?:调整为|改到|改为|改成|为|到)?(\d+)/)?.[1]??pair?.[2],s.match(/(\d+)排/)?.[1]];
-  ['width','depth','rows'].forEach((k,i)=>{if(values[i])layout[k]=Number(values[i]);});
-  if(!validLayout(layout))throw Error('宽度 12–60 米，进深 14–80 米，排数 2–10，请使用整数');
-  return layout;
-}
 
-// Same units and aisle spacing as the Blender bridge. Keep the centre clear for blocking.
+// Same units and aisle spacing as the Blender templates. Keep the centre clear for blocking.
 export function buildLayout(v){
   if(!validLayout(v))throw Error('场景参数无效');
   const {kind,width:w,depth:d,rows}=v,office=kind==='office',royal=kind==='palace';

@@ -29,11 +29,11 @@ class TestLink(unittest.TestCase):
         cls.site.shutdown()
         cls.site.server_close()
 
-    def post(self, route, body=b'', origin='http://127.0.0.1:8764'):
+    def post(self, route, body=b'', origin='http://127.0.0.1:8764', mime='application/json'):
         client = http.client.HTTPConnection(*self.site.server_address, timeout=115)
         try:
             client.request('POST', '/api/blender/'+route, body, {
-                'Origin': origin, 'Host': '127.0.0.1:8764', 'Content-Type': 'application/json'})
+                'Origin': origin, 'Host': '127.0.0.1:8764', 'Content-Type': mime})
             response = client.getresponse()
             return response.status, response.read()
         finally:
@@ -45,6 +45,16 @@ class TestLink(unittest.TestCase):
                 self.assertEqual(self.post('choose', origin=origin)[0], 403)
             self.assertEqual(self.post('choose', b'{"path":"blender.exe"}')[0], 400)
             choose.assert_not_called()
+
+    def test_job_routing(self):
+        with patch.object(link, 'discover', return_value=('blender', {})), \
+                patch('blender_jobs.run') as run:
+            self.assertEqual(self.post('unknown')[0], 404)
+            self.assertEqual(self.post('convert', b'{}')[0], 403)
+            self.assertEqual(self.post('convert', mime='application/octet-stream')[0], 413)
+            self.assertEqual(self.post('build', b'{}')[0], 400)
+            self.assertEqual(self.post('build', b'x' * 32769)[0], 413)
+            run.assert_not_called()
 
     def test_single_listener(self):
         with self.assertRaises(OSError):
@@ -75,6 +85,22 @@ class TestLink(unittest.TestCase):
                 self.assertEqual(link.discover(refresh=True)[1]['state'], 'unusable')
                 exe.unlink()
                 self.assertEqual(link.discover()[1]['state'], 'missing')
+
+    @unittest.skipUnless(REAL, 'Pass --real to convert a local Blender file')
+    def test_real_conversion(self):
+        executable, state = link.discover()
+        self.assertTrue(executable, state)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'sample.blend'
+            subprocess.run([executable, '--background', '--factory-startup', '--disable-autoexec',
+                            '--python-exit-code', '1', '--python-expr',
+                            "import bpy, sys; bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])",
+                            '--', str(source)], check=True, cwd=tmp, timeout=60,
+                           stdout=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            code, data = self.post('convert', source.read_bytes(), mime='application/octet-stream')
+        self.assertEqual(code, 200, data[:120])
+        self.assertEqual(data[:4], b'glTF')
+        self.assertEqual(int.from_bytes(data[8:12], 'little'), len(data))
 
     @unittest.skipUnless(REAL, 'Pass --real to run a local Blender build')
     def test_real_build(self):

@@ -1,7 +1,7 @@
-import {icon} from './icons.js?v=cinema1';
+import {icon} from './icons.js';
 import {categoryOf,frames} from '../framing-presets.js';
-import {lights,moves,seconds} from '../cinematography.js?v=20261219b';
-import {clipsFor} from '../timeline/sequence.js?v=20261219a';
+import {lights,moves,seconds} from '../cinematography.js';
+import {clipsFor} from '../timeline/sequence.js';
 
 function node(tag,style,text){
   const el=document.createElement(tag);

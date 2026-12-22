@@ -1,5 +1,5 @@
 import {localStudio,inspectBlender,describeBlender,sendBlender} from './blender-link.js';
-import {validateBlueprint} from './chat-layout.js?v=fix1';
+import {validateBlueprint} from './chat-layout.js';
 const $ = id => document.getElementById(id);
 import {templates} from './layout.js';
 const fields = ['width','depth','rows'];

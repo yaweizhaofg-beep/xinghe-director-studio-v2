@@ -1,4 +1,4 @@
-import {compileSteps} from '../commands.js?v=cast2';
+import {compileSteps} from '../commands.js';
 import {duelBeats} from './duel.js';
 
 export const gestures={

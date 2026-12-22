@@ -1,4 +1,4 @@
-import {lights,moves,seconds} from '../cinematography.js?v=20261219b';
+import {lights,moves,seconds} from '../cinematography.js';
 
 // Only short, explicit edits bypass the model. Never interpret a longer brief
 // or a question mentioning a light as permission to change the timeline.

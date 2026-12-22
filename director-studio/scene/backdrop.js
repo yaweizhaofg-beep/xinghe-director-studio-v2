@@ -1,5 +1,5 @@
 import {buildLayout,templates} from './layout.js';
-import {sendBlender} from './blender-link.js';
+import {localStudio,sendBlender} from './blender-link.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
 import * as T from '../../vendor/three/three.module.js';
 
@@ -185,7 +185,7 @@ async function modelFile(file,notify){
   if(file.size>128*1024*1024)throw Error('模型不能超过 128 MB。');
   if(/\.glb$/i.test(file.name))return file;
   if(!/\.blend$/i.test(file.name))throw Error('请使用 .blend 或 .glb 文件。');
-  if(!['http://127.0.0.1:8764','http://localhost:8764'].includes(location.origin))
+  if(!localStudio)
     throw Error('直接导入 .blend 需要本地版，当前页面请导入 GLB。');
   notify('本机 Blender 正在转换 '+file.name);
   const response=await sendBlender('convert',file,AbortSignal.timeout(115000));

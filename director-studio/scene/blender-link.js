@@ -8,7 +8,7 @@ export function connectionRequest(text){
 }
 
 export const localStudio=['http://127.0.0.1:8764','http://localhost:8764'].includes(globalThis.location?.origin);
-const api='/api/blender/',legacy='http://127.0.0.1:8765/';
+const api='/api/blender/';
 const choices={credentials:'omit',redirect:'error'};
 export async function inspectBlender(action='status'){
   if(!localStudio)return {state:'web'};
@@ -16,11 +16,6 @@ export async function inspectBlender(action='status'){
     const response=await fetch(api+action,{...choices,method:'POST',headers:{'Content-Type':'application/json'},
       signal:AbortSignal.timeout(action==='choose'?135000:20000)});
     if(response.ok)return await response.json();
-    // Older local installations still run the standalone bridge.
-    if([404,501,405].includes(response.status)&&action!=='choose'){
-      const probe=await fetch(legacy+'build',{...choices,signal:AbortSignal.timeout(2500)});
-      if(probe.ok&&await probe.text()==='xinghe-blender-1')return {state:'ready',legacy:true};
-    }
   }catch{}
   return {state:'offline'};
 }
@@ -45,7 +40,7 @@ export async function sendBlender(kind,body,signal,connection){
   if(!localStudio||link.state!=='ready')throw Error(describeBlender(link));
   const headers={'Content-Type':kind==='convert'?'application/octet-stream':'application/json'};
   try{
-    return await fetch((link.legacy?legacy:api)+kind,{...choices,method:'POST',body,headers,signal});
+    return await fetch(api+kind,{...choices,method:'POST',body,headers,signal});
   }catch(error){
     if(signal.aborted)throw error;
     throw Error('本地连接已中断，请在 AI 对话中点击「重连」后重试。');

@@ -1,4 +1,4 @@
-import {portrait} from './skill-gallery.js?v=20261219b';
+import {portrait} from './skill-gallery.js';
 import {categoryOf,frames} from '../framing-presets.js';
 
 const labels={actor:'角色',camera:'机位',lighting:'光效',movement:'镜头',transition:'衔接',duration:'时长'};

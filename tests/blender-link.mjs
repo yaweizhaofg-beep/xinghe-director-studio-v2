@@ -24,6 +24,8 @@ assert.deepEqual(requests,[
   ['/api/blender/reconnect','POST'],['/api/blender/build','POST'],
   ['/api/blender/status','POST'],['/api/blender/convert','POST']
 ]);
-globalThis.fetch=async url=>url.startsWith('/api')?new Response('',{status:501}):new Response('xinghe-blender-1');
-assert.equal((await check()).legacy,true);
+requests.length=0;
+globalThis.fetch=async url=>{requests.push(url);return new Response('',{status:501});};
+assert.deepEqual(await check(),{state:'offline'});
+assert.deepEqual(requests,['/api/blender/status'],'Only the same-origin service should be contacted');
 console.log('Blender chat and local connection OK');

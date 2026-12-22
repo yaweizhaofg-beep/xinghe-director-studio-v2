@@ -1,5 +1,5 @@
-import {T} from './scene.js?v=sequence1';
-import {sampleShots} from './shot-preview.js?v=20261219a';
+import {T} from './scene.js';
+import {sampleShots} from './shot-preview.js';
 import {composeFrame} from './framing.js';
 import {joins} from '../transitions.js';
 import {joinPose} from './join-pose.js';

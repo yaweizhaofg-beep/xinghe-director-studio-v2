@@ -4,7 +4,10 @@
 
 ## 启动和发布
 
-在仓库根目录运行 `python3 -m http.server 8000`，访问 [编辑器](http://localhost:8000/) 或 [使用说明](http://localhost:8000/guide/)。必须从根目录服务，因为编辑器跨目录引用 Three.js 和道具。GitHub Pages 从 main 分支根目录发布；修改入口脚本后注意 HTML 和模块 URL 的缓存版本。
+Windows 和 macOS 都从 `main` 更新。启动器分别为根目录中的 `启动空间导演台.cmd` 和 `启动空间导演台.command`。开发时从根目录运行 `python3 -B server/local_site.py`，访问[编辑器](http://127.0.0.1:8764/)或[使用说明](http://127.0.0.1:8764/guide/)。切换版本前先停止旧进程。
+
+- 本机网页与 `/api/blender/` 共用一个监听端口。由 `server/local_site.py` 处理同源请求，`server/blender_link.py` 负责查找和验证程序，`server/blender_jobs.py` 负责建模和文件转换。两个任务共用一个执行锁。
+- GitHub Pages 从 `main` 根目录发布，网页版使用 Blender 文件夹插件联动。前端通过同一相对路径导入模块，避免为同一脚本加载多个模块实例。
 
 ## 从哪里读代码
 
@@ -17,6 +20,9 @@
 | director-studio/cinematography.js、shot-editor.js | 预设、分段、机位标签与提示词编排 |
 | director-studio/scene/shot-preview.js、move-demo.js | 场景与运镜库共用的机位采样、独立悬停预览 |
 | director-studio/dialogue.js、xinghe-text.js | 右侧对话记录、模型选择与请求处理 |
+| director-studio/director-plan.js、storyboard-tags.js | 校验模型返回的动作表，编译与修改分镜标签 |
+| director-studio/timeline/shot-lighting.js | 关联已写入的镜头，按分镜修改光效 |
+| director-studio/scene/duel.js、timeline/duel.js | 双人动作姿势与攻防时间段 |
 | director-studio/scene/collision.js | 骨骼胶囊、道具包围盒、地面与移动过程检测 |
 | director-studio/scene/props.js、vendor/three/ | 道具与 Three.js 运行库。该目录是公开编辑器的运行依赖 |
 
@@ -28,9 +34,15 @@
 
 ## 发布前回归用例
 
-在根目录运行 `node tests/cinematography.mjs`、`node tests/commands.mjs`、`node tests/layout.mjs`、`node tests/director-api.mjs`。浏览器中按使用说明核对多机位切换、倒拖播放头、导出重开和收起对话后的未读提示。
+在仓库根目录执行以下检查。Node 脚本使用模拟模型响应。Blender 测试带 `--real` 时还会在临时目录中生成石桥和转换示例文件。
 
-1. 新开浏览器配置，确认默认三人出现。换体型、转头、拖手脚，确认选中人物变化。
+```sh
+node scripts/sync-fight-skill.mjs --check
+node --test tests/*.mjs
+python3 -B tests/blender-link.py --real
+```
+
+1. 新开浏览器配置，创建空白工程，再打开车站示例。换体型、转头、拖手脚，确认选中人物变化。
 2. 按使用说明制作 4 秒动作与推镜。分割动作、挪动后半段、改颜色，再撤销；检查分割点动作衔接和机位预览。
 3. 画一条绕开椅子的路线，再测试穿过椅子的路线，观察阻挡与回退。上下交换两个人物，核对列表和轨道同步。
 4. 保存 JSON、刷新、重新导入，对照动作、备注、排序和时长。分别下载截图和视频，核对画幅、时长及编辑控件是否被排除。
@@ -38,7 +50,7 @@
 
 ## 从 Demo 到正式产品
 
-- 现有动作是从站姿进入预设并还原；复杂连续表演需要姿势关键帧与插值设计。
+- 连续武打通过前一招回收与下一招起势混合。复测时检查换手、调速、跳转、落地及首尾姿势。
 - 碰撞是近似体积检测。把极端体型、坐卧、快速跨越障碍作为回归样例，明确可接受误差。
 - 本地数据没有云端备份或多人协作。正式交付前补工程格式版本、迁移、导入失败处理和存储恢复测试。
 - 模型来源及校验值见 director-studio/models/SOURCES.json。新增模型须核对网页分发和成片使用范围。保留仓库内 Three.js 与 Lucide 第三方声明。
@@ -71,4 +83,4 @@ node tests/combat-collision.mjs
 
 有真实 GLB 时可运行 `SAVED=1 node tests/bridge-duel.mjs /path/to/bridge.glb`，模拟旧版路线的起始高度。模型需以桥顶中心为原点，桥面沿 X 轴。测试按每秒 60 次采样 15 秒，不代表浏览器实时帧率。
 
-本轮在 Chrome 已保存的小红、小蓝工程上从头播放至 15.0 秒，越过原先 0.03 秒和 0.18 秒的拦截点。该结果仅覆盖已测场景。自动接近按直线规划，不能替代跨层寻路。过肩摔尚无专门的双人动作。
+自动接近按直线规划，不能替代跨层寻路。过肩摔尚无专门的双人动作。
