@@ -1,6 +1,7 @@
-import {cameraTag,compilePlan,moves,lights,seconds} from './cinematography.js?v=20261219b';
+import {compilePlan,moves,lights,seconds} from './cinematography.js?v=20261219b';
+import {formatStoryboard,overlays} from './storyboard-tags.js';
 import {joins,joinId} from './transitions.js';
-import {frames,isShoulder} from './framing-presets.js';
+import {isShoulder} from './framing-presets.js';
 import {performance as stagePerformance} from './timeline/performance.js';
 import {pairs} from './timeline/duel.js';
 
@@ -83,8 +84,9 @@ export function compileStoryboard(spec,rows,cameras,actors,asset){
     const camera=cameras.find(c=>c.name===(r.camera||spec.camera)&&spec.cameras.includes(c.name));
     const movement=lookup(moves,r.shot),overlay=r.move||'';
     const joinStyle=spec.continuous?'continuous':joinId(r.join||'硬切');
-    const lighting=r.light?lookup(lights,r.light):undefined;
-    if(!camera||!movement||!joinStyle||r.light&&!lighting||overlay&&!['缓慢推进','渐远拉镜','弧形环绕','反向环绕','俯拍','低机位'].includes(overlay))
+    const light=spec.light||r.light;
+    const lighting=light?lookup(lights,light):undefined;
+    if(!camera||!movement||!joinStyle||light&&!lighting||overlay&&!overlays.includes(overlay))
       throw Error('镜头、机位或衔接无法匹配。');
     let frame=r.frame||'';
     if(typeof frame!=='string'||frame.length>(r.beats?800:300)||/[\r\n]|@[^@]+@[^@]+@\d+s/.test(frame))throw Error('分镜画面格式不正确。');
@@ -115,20 +117,7 @@ export function compileStoryboard(spec,rows,cameras,actors,asset){
   }
   if(spec.fight&&(cast.size<2||![...cast.values()].some(p=>p.clips.some(c=>c.strike))))throw Error('没有编排双人动作。');
   if(spec.fight&&/回旋踢/.test(intent)&&![...cast.values()].some(p=>p.clips.some(c=>c.spin==='kick'||c.strike==='腾空回旋踢'||c.strike==='威亚转体踢')))throw Error('缺少回旋踢。');
-  const lines=segments.map(s=>{
-    const camera=cameras.find(c=>c.id===s.cameraId);
-    return [cameraTag(camera.name,s.movement,s.end-s.start),s.frame,s.detail,s.lighting&&'@'+lights[s.lighting][0],'@'+joins[s.joinStyle][0]].filter(Boolean).join(' ');
-  });
-  plan.text=lines.join('\n');
-  plan.display=segments.map((s,i)=>{
-    const action=s.frame.replace(/\s*\d+mm/g,'').replace(/(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)秒/g,
-      (_,a,b)=>seconds(s.start+Number(a))+'–'+seconds(s.start+Number(b))+' 秒');
-    const mode=s.movement,move=s.detail.slice(1);
-    const lens=Number(s.frame.match(/(\d{2,3})\s*(?:mm|毫米)/i)?.[1]);
-    const focal=frames[mode]&&(lens>=18&&lens<=135?lens:frames[mode][1]);
-    const shot=[cameras.find(c=>c.id===s.cameraId).name,moves[mode][0],focal&&focal+'mm',move,s.start?joins[s.joinStyle][0]:'开场'].filter(Boolean).join(' · ');
-    const note=typeof rows[i].purpose==='string'?rows[i].purpose.trim().slice(0,160):'';
-    return [s.start+'–'+s.end+' 秒　'+shot,note,action].filter(Boolean).join('\n');
-  }).join('\n\n');
+  plan.purposes=rows.map(r=>typeof r.purpose==='string'?r.purpose.trim().slice(0,160):'');
+  formatStoryboard(plan);
   return {plan,snapshot};
 }

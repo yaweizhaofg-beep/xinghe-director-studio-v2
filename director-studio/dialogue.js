@@ -5,6 +5,7 @@ import {sceneIntent,validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
 import {directingBrief,briefSpec} from './director-plan.js';
+import {reviewTags} from './ui/plan-tags.js';
 
 import {catalog,chat} from './xinghe-text.js?v=fix1';
 export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
@@ -232,6 +233,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     const field=document.createElement('textarea');
     field.setAttribute('aria-label',head.textContent);
     field.value=prompt;field.spellcheck=false;
+    const tags=reviewTags(field,editor.actors,editor.cameras);
     const tools=document.createElement('div'),expand=document.createElement('button'),reset=document.createElement('button');
     tools.className='review-tools';
     expand.type=reset.type='button';expand.textContent='放大编辑';reset.textContent='还原原稿';
@@ -240,6 +242,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     copy.type=confirm.type='button';
     copy.textContent='复制提示词';confirm.textContent='确认生成分镜';
     const info=()=>{
+      tags.draw();
       const changed=field.value!==original;
       reset.hidden=!changed;
       note.textContent=(changed?'已修改，将使用当前内容。':'可直接编辑。')+(selected?'生成分镜会调用 '+selected.model+'，按积分计费。':'请先连接 AI 模型。');
@@ -274,6 +277,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       let spec;
       try{
         spec=briefSpec(text,scene,editor.preferredCamera());
+        spec.light=tags.light();
         if(selected&&text.length>1000)throw Error('请把提示词缩短到 1000 字以内。');
       }catch(error){note.textContent=error.message;return;}
       pending=send.disabled=field.readOnly=confirm.disabled=expand.disabled=reset.disabled=true;
@@ -284,6 +288,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
         if(result.task)status.textContent='任务 '+result.task+' · 按星核积分计费';
         const proposal=editor.optimize(spec,result.shots),origin=selected.model;
         const {plan,snapshot}=proposal;
+        plan.modelName=origin;
         const line=message('assistant','分镜与镜头语言 · '+spec.total+' 秒 · '+plan.shots.length+' 镜 · '+origin+'\n\n'+plan.display,false);
         editor.output(log,plan,snapshot);
         note.textContent='已生成下方分镜。修改提示词后可以重新生成。'+(selected?'重新生成会按积分计费。':'');
@@ -297,9 +302,9 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     };
     const turn=message(legacy?'system':'assistant',source,false).parentElement;
     turn.querySelector('small').append(' · '+source);
-    card.append(head,tools,field,note,copy,confirm);turn.lastChild.replaceWith(card);
+    card.append(head,tools,field,tags.strip,note,copy,confirm);turn.lastChild.replaceWith(card);
     received();
-    field.style.height=Math.min(field.scrollHeight+4,Math.max(160,log.clientHeight-200))+'px';
+    field.style.height=Math.min(field.scrollHeight+4,Math.max(160,log.clientHeight-250))+'px';
     received();return turn;
   }
   toggle.onclick=()=>{
@@ -543,7 +548,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
   return {close,
     snapshot(){
       const turns=[...log.querySelectorAll('.chat-turn')].slice(-60).map(turn=>({
-        role:turn.dataset.role,text:turn.querySelector('p')?.textContent??turn.querySelector('textarea')?.value??'',
+        role:turn.dataset.role,text:turn.sourceText??turn.querySelector('p')?.textContent??turn.querySelector('textarea')?.value??'',
         review:turn.querySelector('.prompt-review')?.dataset.source,original:turn.querySelector('.prompt-review')?.original,
         stamp:turn.querySelector('time').textContent,shot:turn.nextElementSibling?.shot
       }));

@@ -4,8 +4,10 @@ import {skillGallery} from './ui/skill-gallery.js?v=20261219b';
 import {categoryOf,frames} from './framing-presets.js';
 import {joins,joinPrompt,readJoin} from './transitions.js';
 import {compileStoryboard} from './director-plan.js';
+import {editStoryboard,retimeShot} from './storyboard-tags.js';
+import {renderShotTags,editFieldTag,joinChip} from './ui/plan-tags.js';
 import {placementText} from './timeline/placement.js';
-import {banks,labels,compilePlan,cameraTag,parseCameraTags,seconds,retime} from './cinematography.js?v=20261219b';
+import {banks,labels,compilePlan,cameraTag,parseCameraTags,seconds} from './cinematography.js?v=20261219b';
 const $=id=>document.getElementById(id);
 const tagBanks={...banks,transition:joins};
 function button(text,click,kind){
@@ -207,7 +209,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
     };
     edit.onblur=()=>{
       edit.hidden=true;label.hidden=false;
-      try{retime(draft.rows,index,edit.valueAsNumber);}catch(error){notify(error.message);}
+      try{retimeShot(draft.rows,index,edit.valueAsNumber);}catch(error){notify(error.message);}
       syncTimes();
     };
     group.append(label,edit);return group;
@@ -217,6 +219,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
       const line=rows.children[i];
       line.querySelector('[aria-label="开始秒数"]').value=row.start;
       line.querySelector('[aria-label="结束秒数"]').value=row.end;
+      line.querySelector('[aria-label="分段画面"]').value=row.frame||'';
       line.querySelector('[data-bank=duration] button').textContent='@'+seconds(row.end-row.start)+'s';
     });
     if(banks[bank])scope();
@@ -247,7 +250,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
       row.cameraId=id;
       row.movement||='fixed';
     }else if(kind==='duration'){
-      retime(draft.rows,draft.rows.indexOf(row),id);
+      retimeShot(draft.rows,draft.rows.indexOf(row),id);
     }else{
       if(kind==='movement'){
         if(row===draft)row=appendRow();
@@ -301,7 +304,10 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
     el.onfocus=()=>{target=row;replaceMove=false;if(banks[bank])drawOptions();};
     el.oninput=()=>{row[key]=el.value;if(banks[bank])scope();};
     if(el.type==='number')el.onchange=syncTimes;
-    else{fields.set(el,{row,key});bind(el);}
+    else{
+      fields.set(el,{row,key});bind(el);
+      el.onclick=()=>editFieldTag(el,actors(),cameras(),row);
+    }
     return el;
   }
   function render(){
@@ -318,6 +324,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
       const chain=document.createElement('span');chain.className='camera-chain';
       chain.append(cameraChip(row,i));tags(chain,row,'movement');chain.append(durationChip(row,i));
       top.prepend(chain);tags(top,row);
+      top.append(joinChip(row,render));
       const remove=button('×',()=>{
         const gap=row.end-row.start;
         draft.rows.splice(i,1);
@@ -390,6 +397,20 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
   }).observe($('command'));
   function output(log,plan,snapshot){
     const bar=document.createElement('div');bar.className='shot-result';bar.shot={plan,snapshot};
+    const turn=log.lastElementChild,line=turn?.querySelector('p');
+    function drawTags(){
+      if(!line||!plan.shots?.length)return;
+      turn.sourceText=plan.display||plan.text;
+      renderShotTags(line,plan,actors,cameras,(index,change)=>{
+        const offset=line.querySelectorAll('.story-shot')[index].getBoundingClientRect().top;
+        const result=editStoryboard(plan,index,change,cameras().map(c=>camera(c.id)),actors());
+        plan=result.plan;snapshot=result.snapshot;bar.shot=result;
+        copy.textContent='复制提示词';status.textContent='';status.style.color='';
+        if(!commit.isConnected)bar.querySelector('.replay-plan')?.replaceWith(commit);
+        drawTags();choose();
+        log.scrollTop+=line.querySelectorAll('.story-shot')[index].getBoundingClientRect().top-offset;
+      });
+    }
     const copy=button('复制提示词',async()=>{
       try{await navigator.clipboard.writeText(plan.text);copy.textContent='已复制';}
       catch{window.prompt('复制分镜提示词',plan.text);}
@@ -428,13 +449,13 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
         const play=button('播放预演',()=>{
           try{preview();}catch(error){status.style.color='';status.textContent=error.message;}
         });
-        commit.replaceWith(play);
+        play.className='replay-plan';commit.replaceWith(play);
         status.style.color='#a3e0be';
         status.textContent='已写入时间轴，当前暂停。';
         log.scrollTop=log.scrollHeight;
       }catch(e){choose();status.textContent=e.message;log.scrollTop=log.scrollHeight;}
     }
-    choose();bar.append(copy,edit,commit,choices,status);log.append(bar);log.scrollTop=log.scrollHeight;
+    drawTags();choose();bar.append(copy,edit,commit,choices,status);log.append(bar);log.scrollTop=log.scrollHeight;
   }
   function parseLinkedTags(){
     const typed=parseCameraTags(input.value,cameras(),links);
@@ -442,7 +463,7 @@ export function shotEditor({showPanel,camera,cameras,actors,addCamera,moveCamera
       throw Error('引用的分镜不完整，请补全机位、运镜和时长，或删除整组后重新拖入。');
     return typed;
   }
-  return {panel,output,restore,actors,paint,insertShot,updateShots,
+  return {panel,output,restore,actors,cameras,paint,insertShot,updateShots,
     preferredCamera:()=>camera().name,
     optimize:(spec,rows)=>compileStoryboard(spec,rows,cameras().map(c=>camera(c.id)),actors(),backdrop()),
     snapshot:()=>({draft:{...draft,intro:input.value},links}),
