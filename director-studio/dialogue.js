@@ -6,6 +6,7 @@ import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
 import {directingBrief,briefSpec} from './director-plan.js';
 import {reviewTags} from './ui/plan-tags.js';
+import {lightingRequest} from './timeline/shot-lighting.js';
 
 import {catalog,chat} from './xinghe-text.js?v=fix1';
 export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
@@ -317,6 +318,18 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     event.preventDefault();
     $('suggestions').hidden=true;
     if(pending)return;
+    const light=lightingRequest(input.value);
+    if(light){
+      try{
+        if(refs.read().length)return notify('请分开发送光效调整和建模参考图。');
+        const latest=Array.from(log.querySelectorAll('.shot-result')).at(-1);
+        const note=editor.lightDraft(light)||(latest?latest.editLight(light):editor.updateLighting(light));
+        message('user',input.value.trim(),false);
+        input.value='';editor.paint();
+        message('system',note,false);
+      }catch(error){message('system',error.message,false);}
+      show();return;
+    }
     if(connectionRequest(input.value)){
       const request=input.value.trim();
       const checking=blender.checkConnection('reconnect');
@@ -546,6 +559,9 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
   };
   state();
   return {close,
+    refreshLighting(items){
+      for(const bar of log.querySelectorAll('.shot-result'))bar.refreshLighting(items);
+    },
     snapshot(){
       const turns=[...log.querySelectorAll('.chat-turn')].slice(-60).map(turn=>({
         role:turn.dataset.role,text:turn.sourceText??turn.querySelector('p')?.textContent??turn.querySelector('textarea')?.value??'',
@@ -558,7 +574,8 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       for(const turn of saved.turns){
         const row=turn.review?reviewPrompt(turn.text,turn.review,turn.original):message(turn.role,turn.text,false).parentElement;
         row.querySelector('time').textContent=turn.stamp;
-        if(turn.shot)editor.output(log,turn.shot.plan,turn.shot.snapshot);
+        if(turn.shot)editor.output(log,turn.shot.plan,turn.shot.snapshot,
+          Object.hasOwn(turn.shot,'written')?turn.shot.written:editor.matchWritten(turn.shot.plan));
       }
       history.push(...saved.history);
       if(saved.scene)sceneMode(true);

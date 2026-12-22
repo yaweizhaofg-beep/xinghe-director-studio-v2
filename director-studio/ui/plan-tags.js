@@ -118,13 +118,13 @@ export function reviewTags(field,actors,cameras){
   }};
 }
 
-export function renderShotTags(container,plan,actors,cameras,update){
+export function renderShotTags(container,plan,actors,cameras,update,written=false){
   const current=()=>tagChoices(actors(),cameras());
   const choices=current();
   container.replaceChildren();container.classList.add('tag-storyboard');
   const total=plan.shots.at(-1).end;
   container.append(el('strong','分镜 · '+total+' 秒 · '+plan.shots.length+' 镜'),
-    el('small',(plan.modelName?plan.modelName+' · ':'')+'点标签直接修改，无需重新生成'));
+    el('small',(plan.modelName?plan.modelName+' · ':'')+(written?'已写入 · 点光效直接更新时间轴':'分镜草稿 · 点标签直接修改，写入后生效')));
   if(plan.intro)container.append(el('span',plan.intro));
   for(const [i,s] of plan.shots.entries()){
     const block=el('span'),tags=el('span');

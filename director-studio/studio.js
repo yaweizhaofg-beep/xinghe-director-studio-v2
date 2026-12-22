@@ -17,6 +17,7 @@ import {projects,projectKey,projectName,existing} from './projects.js';
 import {performance as stagePerformance,mergePerformance} from './timeline/performance.js?v=cast3';
 import {validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {editShots} from './timeline/shot-edits.js?v=20261219b';
+import {writtenShots,setShotLighting,lightIndex,matchWrittenShots} from './timeline/shot-lighting.js';
 import {cameraViewMenu} from './ui/camera-view-menu.js';
 import {cameraLayers} from './ui/camera-layers.js?v=20261219b';
 import {clayPass} from './scene/clay.js?v=param2';
@@ -819,7 +820,7 @@ function tracks() {
       clip.className='clip';clip.textContent=c.label;clip.title=[c.label,c.frame,c.detail,'拖动调整开始时间'].filter(Boolean).join(' · ');
       if(c.kind==='camera'&&Object.hasOwn(moves,c.mode)){
         const tag=c.duelCamera?'@'+item.name+'@'+c.label+'@'+seconds(c.length)+'s':cameraTag(item.name,c.mode,c.length);
-        clip.textContent=c.duelCamera?c.label:tag+(lights[c.lighting]?' · '+lights[c.lighting][0]:'');
+        clip.textContent=(c.duelCamera?c.label:tag)+(lights[c.lighting]?' · '+lights[c.lighting][0]:'');
         clip.title=c.duelCamera?tag:tag+' · '+clip.title;clip.setAttribute('aria-label',c.duelCamera?c.label:tag);
         if(c.joinStyle){
           const join=joins[c.joinStyle][0]+' · ';
@@ -1885,6 +1886,7 @@ function historyStep(delta){
  const next=historyIndex+delta;if(next<0||next>=history.length||recorder)return;
  setStatus(delta<0?'已撤销':'已重做');
  restoring=true;try{restore(history[next]);historyIndex=next;save();}finally{restoring=false;}
+ chatPanel?.refreshLighting(data.items);
 }
 let pointerStart=null,pointerTravel=0;
 stage.addEventListener('pointerdown',e=>{pointerStart=[e.clientX,e.clientY];pointerTravel=0;},true);
@@ -2161,6 +2163,21 @@ function timelineJoin(id){
   finishEdit();
   setStatus(joins[id][0]+' · 已更新 '+count+' 个衔接处，可撤销');
 }
+function previewWritten(binding){
+  if(recorder||routeDraft)throw Error('请先结束录制或画线。');
+  const first=binding[0],clip=get(first.cameraId)?.clips?.find(c=>c.id===first.ids[0]);
+  if(!clip)throw Error('这段分镜已移除，请在时间轴选择要播放的镜头。');
+  switchView(true);seek(clip.start);play();
+}
+function updateLighting(request,binding=writtenShots(data.items)){
+  if(recorder||routeDraft)throw Error('请先结束录制或画线。');
+  const index=lightIndex(request,binding.length);
+  const {start,end,message}=setShotLighting(data.items,binding,index,request.name,request.all);
+  previewCameraId=null;
+  seek(time>=start&&time<end?time:request.all?start:(start+end)/2);
+  finishEdit();
+  return message;
+}
 function applyPlan(plan,placement){
   if(!placement)return writePlan(plan);
   const before=data;
@@ -2202,9 +2219,14 @@ function writePlan({camera,shots,text,intro,replaceIds=[]},appendAt=null){
   // must not leave the first half of an edit applied.
   const changes=new Map(),conflicts=[];
   const cast=planActors(shots,intro,cuts,conflicts,appendAt);
+  const bindings=new Map();
   let countShots=0;
   for(const [item,source] of incoming){
-    const expanded=source.flatMap(c=>duelCuts(c,cast));
+    const expanded=source.flatMap(c=>{
+      const parts=duelCuts(c,cast);
+      bindings.set(c.id,{cameraId:item.id,ids:parts.map(part=>part.id)});
+      return parts;
+    });
     incoming.set(item,expanded);
     countShots+=expanded.length;
   }
@@ -2237,13 +2259,7 @@ function writePlan({camera,shots,text,intro,replaceIds=[]},appendAt=null){
   resizeStage();seek(cuts[0].start);
   $('tracks').querySelector('.track[data-camera-active]')?.scrollIntoView({block:'nearest'});
   setStatus((incoming.size>1?incoming.size+' 个机位自动切换':camera.name)+' · 已写入 '+countShots+' 段运镜'+(cast.size?'、'+cast.size+' 人动作':'')+'，可撤销');
-  const first=changes.get(get(camera.id)).find(c=>c.start===cuts[0].start&&c.cut)?.id;
-  return ()=>{
-    if(recorder||routeDraft)throw Error('请先结束录制或画线。');
-    const clip=get(camera.id)?.clips?.find(c=>c.id===first);
-    if(!clip)throw Error('这段分镜已移除，请在时间轴选择要播放的镜头。');
-    switchView(true);seek(clip.start);play();
-  };
+  return cuts.map(c=>bindings.get(c.id));
 }
 function initWorkspace(){
   initSnapshots();
@@ -2340,7 +2356,8 @@ function initWorkspace(){
   document.addEventListener('pointerdown',e=>{
     if(!e.target.closest('#command'))suggestions.hidden=true;
   });
-  editor=shotEditor({showPanel,camera:cameraSnapshot,addCamera,moveCamera,applyPlan,updateShots,timelineJoin,notify:setStatus,
+  editor=shotEditor({showPanel,camera:cameraSnapshot,addCamera,moveCamera,applyPlan,updateShots,updateLighting,timelineJoin,notify:setStatus,
+    previewWritten,matchWritten:plan=>matchWrittenShots(data.items,plan),
     timeline:()=>timelineInfo(data.items),backdrop:()=>data.backdrop,
     actors:()=>data.items.filter(i=>i.type==='actor'&&!i.hidden),
     cameras:()=>data.items.filter(item=>item.type==='camera').map(({id,name})=>({id,name}))});
