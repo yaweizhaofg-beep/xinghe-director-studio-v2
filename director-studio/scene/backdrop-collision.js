@@ -75,3 +75,85 @@ export function backdropCheck(root,groups,previous,segmentDistance){
     return false;
   };
 }
+
+// Cache walkable faces by horizontal cell. The index is replaced when the
+// backdrop moves. A ray on a paving seam may miss both adjacent slabs.
+const supports=new WeakMap();
+export function supportHeight(root){
+  if(!root)return null;
+  const entries=indexStage(root);
+  if(supports.has(entries))return supports.get(entries);
+  const cells=new Map(),ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0));
+  const hit=new T.Vector3(),normal=new T.Vector3();
+  function cell(x,z){
+    const key=x+','+z;
+    if(cells.has(key))return cells.get(key);
+    const faces=[];
+    const touches=b=>b.max.x>=x&&b.min.x<=x+1&&b.max.z>=z&&b.min.z<=z+1;
+    const bounds=new T.Box3();
+    const tri=new T.Triangle(),vertices=[tri.a,tri.b,tri.c];
+    for(const entry of entries){
+      if(!touches(entry.box))continue;
+      const {geometry,matrix}=entry,index=geometry.index,pos=geometry.attributes.position;
+      for(const block of entry.blocks??=chunks(entry)){
+        if(!touches(block.box))continue;
+        for(let i=block.start;i+2<block.end;i+=3){
+          for(let j=0;j<3;j++)vertices[j].fromBufferAttribute(pos,index?index.getX(i+j):i+j).applyMatrix4(matrix);
+          if(touches(bounds.setFromPoints(vertices))&&tri.getNormal(normal).y>.8)faces.push(tri.clone());
+        }
+      }
+    }
+    if(cells.size>=256)cells.delete(cells.keys().next().value);
+    cells.set(key,faces);
+    return faces;
+  }
+  function sample(x,y,z,depth){
+    ray.origin.set(x,y+.24,z);
+    let best=-Infinity;
+    for(const face of cell(Math.floor(x),Math.floor(z))){
+      if(ray.intersectTriangle(face.a,face.b,face.c,false,hit)&&hit.y>=y-depth)
+        best=Math.max(best,hit.y);
+    }
+    return Number.isFinite(best)?best:null;
+  }
+  function height(x,y,z,depth=.24){
+    return sample(x,y,z,depth)??sample(x+.012,y,z+.012,depth)??sample(x-.012,y,z-.012,depth);
+  }
+  supports.set(entries,height);
+  return height;
+}
+
+// Auto approaches can cross several stair treads in a single stride. Raise
+// the rig before heel/toe contact, including on routes saved by earlier builds.
+export function seatDuelFeet(items,root){
+  if(!root)return;
+  let height;
+  for(const item of items){
+    const v=item.visual;
+    if(item.type!=='actor'||item.hidden||!v?.loaded||!Number.isFinite(v.supportY)||
+      !item.routeClips?.some(c=>c.autoDuel))continue;
+    const y=v.supportY;
+    let lift=0;
+    height??=supportHeight(root);
+    v.root.updateMatrixWorld(true);
+    for(const side of ['L','R']){
+      const heel=new T.Vector3().setFromMatrixPosition(v.model.getObjectByName(side+'_Foot').matrixWorld);
+      const toe=new T.Vector3().setFromMatrixPosition(v.model.getObjectByName(side+'_ToeBase').matrixWorld);
+      const axis=toe.clone().sub(heel);axis.y=0;axis.normalize();
+      const scale=(item.scale?.[1]||1)*v.height/1.75;
+      if(Math.min(heel.y,toe.y)>y+.3*scale)continue;
+      for(const d of [-.10,0,.09,.18,.26]){
+        const x=heel.x+d*axis.x*scale,z=heel.z+d*axis.z*scale;
+        const level=height(x,y,z);
+        if(level==null||level-y>.18||level<=y)continue;
+        const clearance=Math.max(0,Math.min(heel.y-.105*scale,toe.y-.065*scale)-y);
+        lift=Math.max(lift,level-y-clearance);
+      }
+    }
+    if(lift>0){
+      v.root.position.y+=lift;
+      v.supportY+=lift;
+      v.root.updateMatrixWorld(true);
+    }
+  }
+}

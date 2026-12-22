@@ -1,6 +1,8 @@
+import {approachDuel} from './timeline/approach.js';
+import {supportHeight,seatDuelFeet} from './scene/backdrop-collision.js?v=bridge1';
 import {speedOf,changeSpeed,partnerFor,splitSpeed} from './timeline/speed.js';
 import {duelPoint,duelPhase} from './scene/duel.js';
-import {duelCuts,duelCamera} from './scene/duel-camera.js';
+import {duelCuts,duelCamera} from './scene/duel-camera.js?v=bridge1';
 import {speedMenu} from './ui/speed-menu.js';
 import {setupActions} from './ui/actions.js';
 import {projects,projectKey,projectName,existing} from './projects.js';
@@ -20,8 +22,8 @@ import {sampleShots,sceneLighting,overheadOffset} from './scene/shot-preview.js?
 import {parseCommand, planApproach, compileSteps, keepIndependentClips, verifyDirection} from './commands.js?v=cast2';
 import {clipsFor,routeClips,phase,routePhase,liveClip,programCamera,cameraSequence} from './timeline/sequence.js?v=20261219a';
 import { icon, icon as assetIcon, iconButton, initializeIcons } from './ui/icons.js?v=cinema1';
-import { sceneCollision,spaceCombatants } from './scene/collision.js?v=turn2';
-import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=param1';
+import { sceneCollision,spaceCombatants } from './scene/collision.js?v=bridge1';
+import { T, OrbitControls, TransformControls, createProp, buildSet, buildActor, renderPose, samplePath, ages, jointRange, reachJoint, jointLabels, bodyTypes, poseNames } from './scene/scene.js?v=bridge1';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), preview = $('preview');
@@ -256,7 +258,7 @@ function setAngles(item,angles){
   item.rotation=angles;
   if(item.type==='camera')item.manualRotation=true;
 }
-function updateScene() {
+function updateScene(collisionOnly=false) {
   const fighters=[];
   for (const item of data.items.filter(item=>item.type==='prop')) {
     item.visual.root.position.fromArray(item.pos);
@@ -290,7 +292,7 @@ function updateScene() {
       }
       if(!item.hidden&&item.visual.loaded)fighters.push({item,clip:directed,point:value.point,u});
       root.rotation.y=directed.transition.yaw;
-      renderPose({...item,...directed.pose,rotation:null,boneOverrides:null,jointAxes:null,joints:null,beat:{name:directed.strike,u,spin:directed.spin,duel:directed.duel}},0,0);
+      renderPose({...item,...directed.pose,collisionOnly,rotation:null,boneOverrides:null,jointAxes:null,joints:null,beat:{name:directed.strike,u,spin:directed.spin,duel:directed.duel}},0,0);
     }else if(stunt?.motion==='jump'){
       const u=(frameTime-stunt.start)/stunt.length;
       const bend=u<0?T.MathUtils.smoothstep(frameTime,stunt.start-.32,stunt.start-.08)*(1-T.MathUtils.smoothstep(frameTime,stunt.start-.08,stunt.start)):
@@ -326,6 +328,8 @@ function updateScene() {
     }else renderPose(!value.distance&&(item.path.length>1||item.holdAt!=null)&&['walk','run'].includes(item.pose)?{...item,pose:'stand'}:item,progress,value.distance);
   }
   if(fighters.length>1)spaceCombatants(fighters);
+  seatDuelFeet(data.items,scene.children.find(n=>n.userData.backdrop));
+  if(collisionOnly)return;
   const filming=shot();
   if(!library.hidden&&!$('camera-panel').hidden)cameraTree.update(filming,liveClip(filming,time));
   const label=$('live-camera');
@@ -434,11 +438,12 @@ function recoverSafeScene(){
  if(!transform.dragging&&!jointDrag)lists();
  localStorage.setItem(key,serialize());
 }
-function enforceCollisions(){
+function enforceCollisions(intermediate=false){
  if(checkingCollision||!allModelsReady())return true;
  checkingCollision=true;
  try{
-  const checkStage=playing||transform.dragging||jointDrag||!safeShapes||time!==safeTime;
+  const checkStage=playing||transform.dragging||jointDrag||!safeShapes||time!==safeTime||
+    data.items.some(i=>i.type==='actor'&&(i.visual.supportY??i.visual.root.position.y)<0);
   const backdrop=checkStage?scene.children.find(n=>n.userData.backdrop):null;
   const result=sceneCollision(data.items,safeShapes,backdrop);
   if(result.hit){
@@ -453,7 +458,7 @@ function enforceCollisions(){
    if(recorder?.state==='recording'){recorder.interrupted=true;recorder.stop();}
    return false;
   }
-  collisionBlocked=false;safeScene=plainScene();safeShapes=result.groups;safeTime=time;
+  collisionBlocked=false;if(!intermediate||!safeScene)safeScene=plainScene();safeShapes=result.groups;safeTime=time;
   if(performance.now()>blockedUntil)$('collision-state').dataset.state='ready';
   return true;
  }finally{checkingCollision=false;}
@@ -794,6 +799,7 @@ function tracks() {
 function finishEdit(){tracks();save();}
 function planActors(shots,intro,cuts,conflicts){
   const cast=stagePerformance(data.items.filter(item=>item.type==='actor'),shots,intro,data.backdrop);
+  if(cast.size===2&&[...cast.values()].every(p=>p.clips[0]?.strike))approachDuel(cast,shots,supportHeight(scene.children.find(n=>n.userData.backdrop)));
   for(const cut of cuts){
     const follow=[...cast].filter(([,p])=>[...p.clips,...(p.routeClips||[])].some(c=>
       (c.strike||c.motion)&&c.start<cut.start+cut.length&&c.start+c.length>cut.start)).map(([actor])=>actor.id);
@@ -1324,7 +1330,7 @@ function frame(now) {
     let step=Infinity;
     for(const a of data.items){
       if(a.type!=='actor'||a.hidden)continue;
-      if(a.routeClips?.some(c=>c.motion))step=Math.min(step,1/60);
+      if(a.routeClips?.some(c=>c.motion&&c.start<=next&&c.start+c.length>=time))step=Math.min(step,1/60);
       for(const c of a.clips||[]){
         if(!c.strike||c.start>next||c.start+c.length<time)continue;
         const rate=(c.to-c.from)/c.length;
@@ -1333,8 +1339,8 @@ function frame(now) {
     }
     if(step>0){
       while(playing&&next-time>step+1e-8){
-        time+=step;updateScene();
-        if(!enforceCollisions())break;
+        time+=step;updateScene(true);
+        if(!enforceCollisions(true))break;
       }
     }
     if(playing)time=next;
@@ -1354,7 +1360,7 @@ function frame(now) {
   grid.visible=pathGuide.visible=transform.getHelper().visible=false;
   for(const item of data.items.filter(i=>i.type==='camera'))item.visual.root.visible=false;
   renderStyle(data,()=>{
-  film.render(scene,filmCamera);
+  if(recorder||preview.getClientRects().length)film.render(scene,filmCamera);
   nameLayer.hidden=!cameraMode||!data.exportNames;
   if(!nameLayer.hidden&&!recorder)renderNames();
   if(cameraMode){
@@ -1451,10 +1457,17 @@ async function addMedia(blob,ext,shotName) {
     request.onerror=()=>setStatus('浏览器未能保存素材，请现在下载。');
   }
 }
+function captureFrame(){
+  const helpers=[grid,pathGuide,transform.getHelper(),...data.items.filter(i=>i.type==='camera').map(i=>i.visual.root)];
+  const visibility=helpers.map(node=>node.visible);
+  helpers.forEach(node=>node.visible=false);
+  try{renderStyle(data,()=>film.render(scene,filmCamera));renderExport();}
+  finally{helpers.forEach((node,i)=>node.visible=visibility[i]);}
+}
 $('capture').onclick=()=>{
   if(!allModelsReady()||collisionBlocked){setStatus('人物未就绪或存在碰撞，暂不能导出。');return;}
   const name=shot().name;
-  renderExport();
+  captureFrame();
   exportCanvas.toBlob(blob=>{if(blob){addMedia(blob,'png',name);setStatus('截图已存到参考素材。');}},'image/png');
 };
 function lockForRecording(value){
@@ -1491,11 +1504,7 @@ function recordRange(start,end,secondTry=false){
   if(!mimeType){setStatus('当前浏览器不支持所需录制格式。');return;}
   // Prime the recording canvas with the start of the shot before stream capture.
   seek(start);updateScene();filmCamera.updateMatrixWorld();
-  const helpers=[grid,pathGuide,transform.getHelper(),...data.items.filter(i=>i.type==='camera').map(i=>i.visual.root)];
-  const visibility=helpers.map(node=>node.visible);
-  helpers.forEach(node=>node.visible=false);
-  try{renderStyle(data,()=>film.render(scene,filmCamera));renderExport();}
-  finally{helpers.forEach((node,i)=>node.visible=visibility[i]);}
+  captureFrame();
   const stream=exportCanvas.captureStream(30);
   let mediaRecorder;
   try {mediaRecorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:5000000});}

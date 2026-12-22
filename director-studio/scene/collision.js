@@ -1,4 +1,4 @@
-import {backdropCheck} from './backdrop-collision.js';
+import {backdropCheck,supportHeight} from './backdrop-collision.js?v=bridge1';
 import * as T from '../../vendor/three/three.module.js';
 const V=()=>new T.Vector3();
 const parts={torso:'上身',pelvis:'髋部',head:'头部',upperarm:'上臂',forearm:'前臂',hand:'手',thigh:'大腿',calf:'小腿',foot:'脚'};
@@ -19,14 +19,18 @@ function segmentBoxDistance(a,b,box){
  const at=t=>{const p=a.clone().addScaledVector(delta,t);return p.distanceToSquared(box.clampPoint(p,V()));};
  for(let i=0;i<cuts.length-1;i++){const lo=cuts[i],hi=cuts[i+1],mid=(lo+hi)/2;let numerator=0,denominator=0;for(const k of ['x','y','z']){const p=a[k]+delta[k]*mid;if(p<box.min[k]||p>box.max[k]){const bound=p<box.min[k]?box.min[k]:box.max[k];numerator+=delta[k]*(a[k]-bound);denominator+=delta[k]*delta[k];}}const t=denominator?T.MathUtils.clamp(-numerator/denominator,lo,hi):lo;best=Math.min(best,at(lo),at(hi),at(t));}return Math.sqrt(best);
 }
+const skeletons=new WeakMap();
 export function actorCapsules(item){
  const v=item.visual;if(!v?.loaded||item.hidden)return [];
- v.root.updateMatrixWorld(true);const p=name=>v.model.getObjectByName(name).getWorldPosition(V());
+ v.root.updateWorldMatrix(true,true);
+ let bones=skeletons.get(v.model);
+ if(!bones){bones=new Map();v.model.traverse(n=>{if(!bones.has(n.name))bones.set(n.name,n);});skeletons.set(v.model,bones);}
+ const p=name=>V().setFromMatrixPosition(bones.get(name).matrixWorld);
  const factor=v.height/1.75*Math.max(...(item.scale||[1,1,1]));const bulk=({muscular:1.16,broad:1.18,slim:.88})[item.bodyType]||1;
  const frame={origin:v.root.getWorldPosition(V()),rotation:v.root.getWorldQuaternion(new T.Quaternion()),supportY:v.supportY};
  const defs=[['torso','Waist','Spine02',.145],['pelvis','L_Thigh','R_Thigh',.105],['head','Head','Head',.115*(item.bodyType==='chibi'?1.8:item.bodyType==='child'?1.3:1)]];
  for(const side of ['L','R'])defs.push([side+'upperarm',side+'_Upperarm',side+'_Forearm',.058],[side+'forearm',side+'_Forearm',side+'_Hand',.048],[side+'hand',side+'_Hand',side+'_Hand',.06],[side+'thigh',side+'_Thigh',side+'_Calf',.078],[side+'calf',side+'_Calf',side+'_Foot',.058],[side+'foot',side+'_Foot',side+'_ToeBase',.04]);
- return defs.map(([name,start,end,r])=>{const a=p(start),b=p(end);if(name.endsWith('hand')&&v.palms){const side=name[0],hand=v.model.getObjectByName(side+'_Hand');b.copy(v.palms[side]).applyMatrix4(hand.matrixWorld);r=.038*(item.partScale?.[side==='L'?'leftWrist':'rightWrist']||1);}
+ return defs.map(([name,start,end,r])=>{const a=p(start),b=p(end);if(name.endsWith('hand')&&v.palms){const side=name[0],hand=bones.get(side+'_Hand');b.copy(v.palms[side]).applyMatrix4(hand.matrixWorld);r=.038*(item.partScale?.[side==='L'?'leftWrist':'rightWrist']||1);}
  if(name==='torso')a.lerp(b,.25);if(name.endsWith('calf'))b.lerp(a,.12);return {frame,name,start,end,a,b,r:r*factor*bulk*(name==='torso'&&item.bodyType==='teen'?.78:1),actor:item.id,label:item.name};});
 }
 // Bound the necessary retreat along the line between the two stances. Use the
@@ -102,19 +106,31 @@ function trimmed(a,b){
  return result;
 }
 function propBoxes(items){const boxes=[];for(const item of items.filter(i=>i.type==='prop'&&!i.hidden)){item.visual.root.updateMatrixWorld(true);item.visual.root.traverse(n=>{if(!n.isMesh)return;if(!n.geometry.boundingBox)n.geometry.computeBoundingBox();const s=n.getWorldScale(V());boxes.push({name:item.name,id:item.id,box:n.geometry.boundingBox,inverse:n.matrixWorld.clone().invert(),scale:Math.min(Math.abs(s.x),Math.abs(s.y),Math.abs(s.z))});});}return boxes;}
-function checkFrame(groups,boxes,stage){
+// A separating axis rules out contact before the exact segment test.
+function separated(a,b,r){
+ for(const k of ['x','z','y']){
+   if(Math.min(a.a[k],a.b[k])-Math.max(b.a[k],b.b[k])>=r||
+      Math.min(b.a[k],b.b[k])-Math.max(a.a[k],a.b[k])>=r)return true;
+ }
+ return false;
+}
+function checkFrame(groups,boxes,stage,surface){
  const tolerance=.008;
  for(const group of groups){
+  const {origin,supportY}=group[0].frame;
+  const y=supportY??origin.y;
+  // Only a verified mesh under the feet can replace the default ground.
+  const floor=surface&&y<0?Math.min(0,surface(origin.x,y,origin.z)??0):0;
   for(const a of group){
-   if(Math.min(a.a.y,a.b.y)-a.r<-.035)return {kind:'ground',message:a.label+'接触地面',part:a.name};
+   if(Math.min(a.a.y,a.b.y)-a.r<floor-.035)return {kind:'ground',message:a.label+'的'+limb(a.name)+'低于地面',part:a.name};
    const obstacle=stage?.(a);
    if(obstacle)return {kind:'backdrop',message:a.label+'碰到「'+obstacle+'」，请调整路线或站位',part:a.name};
    for(const box of boxes){const distance=segmentBoxDistance(a.a.clone().applyMatrix4(box.inverse),a.b.clone().applyMatrix4(box.inverse),box.box)*box.scale;if(distance<a.r-tolerance)return {kind:'prop',message:a.label+'与'+box.name+'发生碰撞',part:a.name};}
   }
-  for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const a=group[i],b=group[j];if(!selfPair(a,b))continue;const x=trimmed(a,b),y=trimmed(b,a);if(segmentDistance(x.a,x.b,y.a,y.b)<x.r+y.r-tolerance)return {kind:'self',message:a.label+'的肢体触碰身体',part:a.name+':'+b.name};}
+  for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){const a=group[i],b=group[j];if(separated(a,b,a.r+b.r-tolerance)||!selfPair(a,b))continue;const x=trimmed(a,b),y=trimmed(b,a);if(segmentDistance(x.a,x.b,y.a,y.b)<x.r+y.r-tolerance)return {kind:'self',message:a.label+'的肢体触碰身体',part:a.name+':'+b.name};}
  }
  for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++)for(const a of groups[i])for(const b of groups[j]){
-   if(segmentDistance(a.a,a.b,b.a,b.b)<a.r+b.r-tolerance){
+   if(!separated(a,b,a.r+b.r-tolerance)&&segmentDistance(a.a,a.b,b.a,b.b)<a.r+b.r-tolerance){
      return {kind:'actor',message:a.label+'的'+limb(a.name)+'碰到'+b.label+'的'+limb(b.name)+'，请拉开站距或错开动作',part:a.name+':'+b.name};
    }
  }
@@ -141,13 +157,14 @@ function sweepGroup(group,old,t){
 export function sceneCollision(items,previous=null,backdrop=null){
  const groups=items.filter(i=>i.type==='actor'&&!i.hidden).map(actorCapsules).filter(g=>g.length),boxes=propBoxes(items);
  const stage=backdropCheck(backdrop,groups,previous,segmentDistance);
- const final=checkFrame(groups,boxes,stage);if(final)return {hit:final,groups};
+ const surface=backdrop?supportHeight(backdrop):null;
+ const final=checkFrame(groups,boxes,stage,surface);if(final)return {hit:final,groups};
  if(previous){let travel=0;const old=new Map(previous.flat().map(c=>[c.actor+':'+c.name,c]));for(const c of groups.flat()){const p=old.get(c.actor+':'+c.name);if(p)travel=Math.max(travel,c.a.distanceTo(p.a),c.b.distanceTo(p.b));}
   if(travel>10)return {hit:{kind:'sweep',message:'单次移动距离过大，请分段移动'},groups};
   const steps=Math.ceil(travel/.025);
   for(let step=1;step<steps;step++){
     const sample=groups.map(g=>sweepGroup(g,old,step/steps));
-    const hit=checkFrame(sample,boxes,stage);
+    const hit=checkFrame(sample,boxes,stage,surface);
     if(hit)return {hit,groups};
   }
  }

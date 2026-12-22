@@ -106,6 +106,8 @@ export function duelCamera(cut,time,subjects,aspect){
   }
   const [a,b]=subjects;
   const origin=new T.Vector3().fromArray(a.pos).lerp(new T.Vector3().fromArray(b.pos),.5);
+  if(subjects.every(s=>s.routeClips?.some(c=>c.autoDuel)))
+    origin.y=(a.path.at(-1)[1]+b.path.at(-1)[1])/2;
   const bearing=Math.atan2(b.pos[0]-a.pos[0],b.pos[2]-a.pos[2])-Math.PI/2;
   const scale=Math.max(...subjects.map(s=>(s.visual.height||1.75)*(s.scale?.[1]||1)))/1.75;
   const yaw=bearing+T.MathUtils.degToRad(angle),tilt=T.MathUtils.degToRad(pitch);

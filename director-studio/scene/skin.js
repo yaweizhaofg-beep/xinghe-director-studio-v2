@@ -99,7 +99,27 @@ export function preserveJointVolume(mesh){
   const current=new Float32Array(reps.length*3),base=current.slice();
   const mats=mesh.skeleton.bones.map(()=>new T.Matrix4()),next=new T.Matrix4();
   let initialized=false;
-  function refresh(){
+  // Trace the five in-place passes backwards. Intermediate collision samples
+  // need only the vertices that can affect the measured soles.
+  let solePlan;
+  function planSoles(samples){
+    const indices=samples.filter(s=>s.mesh===mesh).map(s=>s.i);
+    const needed=new Set(indices.map(i=>vertexIds[i]).filter(id=>used.has(id)&&free[id]>0));
+    const passes=[];
+    for(let pass=4;pass>=0;pass--){
+      const offsets=[];
+      for(let k=links.length-3;k>=0;k-=3){
+        const a=links[k],b=links[k+1];
+        if(!(free[a]&&needed.has(a))&&!(free[b]&&needed.has(b)))continue;
+        needed.add(a);needed.add(b);offsets.push(k);
+      }
+      passes[pass]=offsets.reverse();
+    }
+    return {indices,passes,active:[...needed]};
+  }
+  function refresh(renderer){
+    const plan=renderer===solePlan?solePlan:null;
+    if(plan&&!plan.active.length)return;
     let changed=false;
     for(let i=0;i<mats.length;i++){
       next.multiplyMatrices(mesh.bindMatrixInverse,mesh.skeleton.bones[i].matrixWorld)
@@ -107,8 +127,8 @@ export function preserveJointVolume(mesh){
       if(!initialized||next.elements.some((x,j)=>Math.abs(x-mats[i].elements[j])>1e-6)){mats[i].copy(next);changed=true;}
     }
     if(!changed)return;
-    initialized=true;
-    for(const id of active){
+    initialized=!plan;
+    for(const id of plan?.active??active){
       const i=reps[id];v.fromBufferAttribute(position,i);const o=id*3;
       current[o]=current[o+1]=current[o+2]=0;
       for(let k=0;k<4;k++){
@@ -118,7 +138,10 @@ export function preserveJointVolume(mesh){
       }
     }
     base.set(current);
-    for(let pass=0;pass<5;pass++)for(let k=0;k<links.length;k+=3){
+    for(let pass=0;pass<5;pass++){
+     const offsets=plan?.passes[pass],count=offsets?offsets.length:links.length/3;
+     for(let n=0;n<count;n++){
+      const k=offsets?offsets[n]:n*3;
       const a=links[k],b=links[k+1],rest=links[k+2],i=3*a,j=3*b;
       const x=current[j]-current[i],y=current[j+1]-current[i+1],z=current[j+2]-current[i+2],len=Math.sqrt(x*x+y*y+z*z);
       if(len<1e-8||len>=.88*rest&&len<=1.16*rest)continue;
@@ -127,10 +150,13 @@ export function preserveJointVolume(mesh){
       current[i]+=l*x;current[i+1]+=l*y;current[i+2]+=l*z;
       current[j]-=r*x;current[j+1]-=r*y;current[j+2]-=r*z;
     }
-    for(let i=0;i<vertexIds.length;i++){const j=vertexIds[i]*3;output.setXYZ(i,current[j]-base[j],current[j+1]-base[j+1],current[j+2]-base[j+2]);}
+    }
+    const count=plan?plan.indices.length:vertexIds.length;
+    for(let n=0;n<count;n++){const i=plan?plan.indices[n]:n,j=vertexIds[i]*3;output.setXYZ(i,current[j]-base[j],current[j+1]-base[j+1],current[j+2]-base[j+2]);}
     output.needsUpdate=true;
   }
   // Renderers update scene matrices before this hook (including blended clips).
+  refresh.soles=samples=>refresh(solePlan??=planSoles(samples));
   mesh.onBeforeRender=refresh;mesh.onBeforeShadow=refresh;
   return refresh;
 }

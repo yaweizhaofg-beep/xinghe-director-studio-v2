@@ -1,6 +1,6 @@
 import {spinPose} from './spin-kick.js';
 import {duelPose} from './duel.js';
-import {preserveJointVolume} from './skin.js?v=socket6';
+import {preserveJointVolume} from './skin.js?v=bridge1';
 import { clone as cloneSkeleton } from '../../vendor/three/SkeletonUtils.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
 import * as T from '../../vendor/three/three.module.js';
@@ -456,7 +456,7 @@ export function renderPose(actor,t,distance,running=actor.pose==='run',gesture=f
    v.root.rotation.x-=Math.PI/2*T.MathUtils.lerp(+(transition.previous==='lie'),+(actor.pose==='lie'),transition.mix);
  }else if((distance || actor.tread || actor.beat || actor.leap || rotation[0] || rotation[2]) && v.soles.length){
    v.root.updateMatrixWorld(true);
-   for(const refresh of v.refreshSkin)refresh();
+   for(const refresh of v.refreshSkin)actor.collisionOnly?refresh.soles(v.soles):refresh();
    const point=new T.Vector3();let low=Infinity;
    for(const {mesh,i} of v.soles)low=Math.min(low,mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).y);
    if(actor.tread){
