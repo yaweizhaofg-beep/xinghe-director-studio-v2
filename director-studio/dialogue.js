@@ -1,8 +1,10 @@
 import {setupReferences} from './scene/references.js';
+import {connectionRequest,describeBlender} from './scene/blender-link.js';
 import {sceneFeedback} from './scene/feedback.js';
 import {sceneIntent,validateBlueprint} from './scene/chat-layout.js?v=fix1';
 import {highlight} from './shot-editor.js?v=20261219b';
 import {directorEndpoint} from './ai-config.js?v=star1';
+import {directingBrief,briefSpec} from './director-plan.js';
 
 import {catalog,chat} from './xinghe-text.js?v=fix1';
 export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedback,frameBridge,blender,context,notify,editor,preparePanel,pauseForDirection}){
@@ -22,6 +24,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     if(panel.hidden){
       preparePanel();
       status.before(form);
+      blender.checkConnection();
     }
     panel.hidden=false;toggle.ariaExpanded='true';toggle.title='收起 AI 对话';
     toggle.removeAttribute('data-unread');
@@ -63,11 +66,12 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
   }
   function state(){
     version++;history.length=0;
+    for(const card of log.querySelectorAll('.prompt-review'))card.updateInfo();
     const enabled=!!selected;
     $('auto-line').hidden=!enabled;
-    $('model-open').textContent=enabled?selected.model:'选模型';
+    $('model-open').textContent=enabled?selected.model:'连接模型';
     $('model-open').title=enabled?selected.route+' / '+selected.model:'选择星核文本模型';
-    status.textContent=enabled?'发送时将提交场景摘要和近期对话，按星核积分计费。':'选好模型后，点 ＋ 或直接描述要用 Blender 搭建的白模。';
+    status.textContent=enabled?'已选择 '+selected.model+' · 发送后按星核积分计费。':'AI 模型未连接 · 优化提示词前请先连接模型。';
     if(log.childElementCount)message('system',enabled?'已启用 '+selected.model+'，新对话从这里开始。':'已断开模型连接。',false);
   }
   async function service(payload){
@@ -75,7 +79,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       headers:payload?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(payload?.blender?315000:95000),
       body:payload?JSON.stringify(payload):undefined});
     const data=await result.json();
-    if(!result.ok)throw Error(data.error||'导演服务连接失败');
+    if(!result.ok)throw Object.assign(Error(data.error||'导演服务连接失败'),{status:result.status});
     return data;
   }
   function renderModels(){
@@ -111,18 +115,31 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     }finally{if(id===revision)refresh.disabled=false;}
   }
   refresh.onclick=load;
-  function open(){
+  function open(reason=''){
+    $('models-title').textContent=selected?'星核模型':'连接 AI 模型';
+    const hint=$('model-reason');
+    hint.hidden=!reason;hint.textContent=reason;
     modal.showModal();info.textContent='';
     key.value=selected?.key||'';
     models=selected?.models||[];
     renderRoutes();
     if(shared&&!models.length)load();
+    if(!shared&&!selected)key.focus();
+  }
+  function requireModel(reason){
+    if(selected)return true;
+    message('system',reason,false);
+    open(reason);return false;
+  }
+  function reconnect(){
+    selected=null;state();
+    open('模型授权已失效，请重新连接。草稿已保留，不会自动重新发送。');
   }
   if(shared){
     $('key-line').hidden=true;
     $('models-info').textContent='统一服务端提供星核文本模型，无需个人密钥。';
   }
-  $('model-open').onclick=open;
+  $('model-open').onclick=()=>open();
   $('models-close').onclick=()=>modal.close();
   modal.onclose=()=>{revision++;key.value='';refresh.disabled=false;};
   save.onclick=()=>{
@@ -131,7 +148,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     preferred=selected.route+'/'+selected.model;
     try{localStorage.setItem(store,preferred);}catch{}
     state();
-    modal.close();notify('已启用 '+selected.model);
+    modal.close();notify('已启用 '+selected.model+(input.value.trim()?'，请确认原文后发送。':''));
   };
   $('models-clear').onclick=()=>{
     selected=null;preferred='';models=[];renderRoutes();
@@ -149,6 +166,16 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     input.focus({preventScroll:true});
   }
   mode.onclick=()=>sceneMode(false);
+  $('optimize-brief').onclick=()=>{
+    $('skill-menu').hidden=true;$('skill-add').ariaExpanded='false';
+    show();sceneMode(false);
+    if(!/^优化(?:分镜|提示词)/.test(input.value)){
+      input.setRangeText('优化提示词 ',0,0,'end');editor.paint();
+    }
+    input.focus();input.setSelectionRange(input.value.length,input.value.length);
+    if(!requireModel('优化提示词需要连接文本模型。连接后可以继续编辑，确认发送才会调用模型。'))return;
+    notify('先看优化后的提示词，可以直接修改，再确认生成分镜。');
+  };
   $('new-white-scene').onclick=()=>{
     $('skill-menu').hidden=true;$('skill-add').ariaExpanded='false';
     show();sceneMode(true);
@@ -196,6 +223,85 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       if(!input.value)sceneMode(false);
     }finally{clearInterval(elapsed);waiting.remove();}
   }
+  function reviewPrompt(prompt,source,original=prompt){
+    const card=document.createElement('section');
+    card.className='prompt-review';card.dataset.source=source;card.original=original;
+    const head=document.createElement('strong'),note=document.createElement('small');
+    const legacy=source==='本地优化';
+    head.textContent=legacy?'历史本地模板 · 未调用模型':'优化后的提示词';
+    const field=document.createElement('textarea');
+    field.setAttribute('aria-label',head.textContent);
+    field.value=prompt;field.spellcheck=false;
+    const tools=document.createElement('div'),expand=document.createElement('button'),reset=document.createElement('button');
+    tools.className='review-tools';
+    expand.type=reset.type='button';expand.textContent='放大编辑';reset.textContent='还原原稿';
+    tools.append(reset,expand);
+    const copy=document.createElement('button'),confirm=document.createElement('button');
+    copy.type=confirm.type='button';
+    copy.textContent='复制提示词';confirm.textContent='确认生成分镜';
+    const info=()=>{
+      const changed=field.value!==original;
+      reset.hidden=!changed;
+      note.textContent=(changed?'已修改，将使用当前内容。':'可直接编辑。')+(selected?'生成分镜会调用 '+selected.model+'，按积分计费。':'请先连接 AI 模型。');
+      confirm.textContent=selected?'确认生成分镜':'连接模型';
+      confirm.disabled=!field.value.trim();copy.textContent='复制提示词';
+    };
+    card.updateInfo=field.oninput=info;info();
+    reset.onclick=()=>{field.value=original;info();field.focus();};
+    expand.onclick=()=>{
+      const dialog=document.createElement('dialog');
+      dialog.className='review-editor';
+      dialog.setAttribute('aria-label','编辑优化后的提示词');
+      const title=document.createElement('strong'),area=document.createElement('textarea');
+      const cancel=document.createElement('button'),save=document.createElement('button');
+      title.textContent='编辑优化后的提示词';
+      area.value=field.value;area.spellcheck=false;area.setAttribute('aria-label','编辑提示词');
+      cancel.textContent='取消';save.textContent='保存修改';
+      cancel.onclick=()=>dialog.close();
+      save.onclick=()=>{field.value=area.value;info();dialog.close();};
+      dialog.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing)save.click();};
+      dialog.onclose=()=>dialog.remove();
+      dialog.append(title,area,cancel,save);document.body.append(dialog);dialog.showModal();area.focus();
+    };
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(field.value);copy.textContent='已复制';}
+      catch{window.prompt('复制提示词',field.value);}
+    };
+    confirm.onclick=async()=>{
+      if(pending||!field.value.trim())return;
+      if(!requireModel('生成分镜需要连接模型。提示词已保留，连接后请再次确认。'))return;
+      const text=field.value.trim(),scene=context(),check=version;
+      let spec;
+      try{
+        spec=briefSpec(text,scene,editor.preferredCamera());
+        if(selected&&text.length>1000)throw Error('请把提示词缩短到 1000 字以内。');
+      }catch(error){note.textContent=error.message;return;}
+      pending=send.disabled=field.readOnly=confirm.disabled=expand.disabled=reset.disabled=true;
+      confirm.textContent='正在编排…';
+      try{
+        const result=await ask({text,storyboard:spec,history:[],scene:{items:scene.items}});
+        if(check!==version)return;
+        if(result.task)status.textContent='任务 '+result.task+' · 按星核积分计费';
+        const proposal=editor.optimize(spec,result.shots),origin=selected.model;
+        const {plan,snapshot}=proposal;
+        const line=message('assistant','分镜与镜头语言 · '+spec.total+' 秒 · '+plan.shots.length+' 镜 · '+origin+'\n\n'+plan.display,false);
+        editor.output(log,plan,snapshot);
+        note.textContent='已生成下方分镜。修改提示词后可以重新生成。'+(selected?'重新生成会按积分计费。':'');
+        line.parentElement.scrollIntoView({block:'start'});
+      }catch(error){
+        if(check!==version)return;
+        note.textContent='未生成分镜。'+error.message+' 时间轴未改变。';
+        if(error.status===401)reconnect();
+      }
+      finally{pending=send.disabled=field.readOnly=confirm.disabled=expand.disabled=reset.disabled=false;confirm.textContent=selected?'确认生成分镜':'连接模型';}
+    };
+    const turn=message(legacy?'system':'assistant',source,false).parentElement;
+    turn.querySelector('small').append(' · '+source);
+    card.append(head,tools,field,note,copy,confirm);turn.lastChild.replaceWith(card);
+    received();
+    field.style.height=Math.min(field.scrollHeight+4,Math.max(160,log.clientHeight-200))+'px';
+    received();return turn;
+  }
   toggle.onclick=()=>{
     if(!panel.hidden)return close();
     show();input.focus({preventScroll:true});
@@ -206,9 +312,32 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     event.preventDefault();
     $('suggestions').hidden=true;
     if(pending)return;
+    if(connectionRequest(input.value)){
+      const request=input.value.trim();
+      const checking=blender.checkConnection('reconnect');
+      show();
+      message('user',request,false);
+      input.value='';editor.paint();
+      const line=message('system','正在检查本机 Blender…',false);
+      const result=await checking;
+      line.textContent=describeBlender(result);
+      if(result.state==='ready'&&line.isConnected){
+        line.textContent+='。生成时会自动在后台运行。';
+        const demo=document.createElement('button');
+        demo.textContent='试用江南石拱桥示例';
+        demo.onclick=()=>$('bridge-example').click();
+        line.after(demo);
+      }
+      received();return;
+    }
     let draft;
     try{draft=editor.read();}catch(error){return notify(error.message);}
-    const {plan,snapshot}=draft;
+    const {snapshot}=draft;
+    const brief=input.value.trim();
+    const explicit=/^(?:请|帮我|请帮我)?(?:优化提示词|优化分镜)/.test(brief);
+    const optimize=mode.hidden&&!snapshot.rows.length&&!snapshot.lighting&&!snapshot.movement&&
+      (explicit||!/@[^@\n]+@[^@\n]+@[\d.]+\s*(?:s|秒)/i.test(brief)&&directingBrief(brief));
+    const plan=optimize?null:draft.plan;
     let images;
     try{images=refs.read();}catch(error){return notify(error.message);}
     if(images.length&&plan)return notify('请分开发送分镜和建模参考图。');
@@ -242,6 +371,34 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       }
     }
     const scene=context(),originalBackdrop=currentBackdrop();
+    if(!images.length&&optimize){
+      if(!requireModel('AI 模型未连接，尚未发送或优化。原文已保留，连接后请再次发送。'))return;
+      if(text.length>1000)return notify('优化提示词限 1000 字，请缩短描述后发送。');
+      if(/^(?:优化分镜|优化提示词)[\s：:]*$/.test(text))return notify('请再写一句想拍的画面，例如「30 秒车站对打」。');
+      let spec;
+      try{spec=briefSpec(text,scene,editor.preferredCamera(),true);}
+      catch(error){message('system',error.message,false);return;}
+      const check=version,waiting=document.createElement('div');
+      message('user',text,false);
+      pending=send.disabled=input.readOnly=true;
+      waiting.className='chat-wait';waiting.textContent='正在优化表演节奏和镜头语言…';
+      log.append(waiting);received();
+      try{
+        const result=await ask({text,storyboard:{...spec,promptOnly:true},history:[],scene:{items:scene.items}});
+        if(check!==version)return;
+        if(result.task)status.textContent='任务 '+result.task+' · 按星核积分计费';
+        if(typeof result.prompt!=='string'||!result.prompt.trim()||result.prompt.length>1000||result.prompt.trim()===text)
+          throw Error('模型没有返回有效的优化稿。');
+        waiting.remove();
+        if(input.value.trim()===text){input.value='';editor.paint();editor.reset();}
+        reviewPrompt(result.prompt.trim(),selected.model);
+      }catch(error){
+        if(check!==version)return;
+        message('system','提示词优化失败。'+error.message+' 原文已保留，未生成分镜。',false);
+        if(error.status===401)reconnect();
+      }finally{waiting.remove();pending=send.disabled=input.readOnly=false;}
+      return;
+    }
     const fix=!images.length&&!plan&&sceneFeedback(text,scene);
     if(fix){
       const check=version;
@@ -271,18 +428,19 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
     }
     const build=!plan&&(images.length>0||!mode.hidden||sceneIntent(text,scene.backdrop?.parts));
     if(!selected&&!plan){
-      message('system',images.length?'请点「选模型」选择支持图片的视觉模型，参考图已留在输入框。':build?'请先点「选模型」启用文本模型，随后发送描述。AI 规划空间，Blender 建模并回传。':'消息尚未发送。请先选择模型，再发送输入框里保留的内容。',false);
+      requireModel(images.length?'请连接支持图片的视觉模型。原文和参考图已保留。':'AI 模型未连接，消息尚未发送。连接后请再次发送。');
       return;
     }
-    if(selected&&text.length>1000)return message('system','展开预设后超过 1000 字，请分次发送。',false);
+    if(selected&&!plan&&text.length>1000)return message('system','展开预设后超过 1000 字，请分次发送。',false);
     if(selected&&!build)pauseForDirection(text);
     const payload={text,history:history.slice(),scene,blender:build,...(images.length?{images}:{})};
     const check=version;
-    message('user',text+(images.length?'（附 '+images.length+' 张建模参考图）':''),!!selected);input.value='';editor.paint();input.focus({preventScroll:true});
+    const longPlan=plan&&text.length>1000;
+    message('user',text+(images.length?'（附 '+images.length+' 张建模参考图）':''),!!selected&&!longPlan);input.value='';editor.paint();input.focus({preventScroll:true});
     if(plan){
       editor.reset();editor.output(log,plan,snapshot);
-      if(!selected){
-        message('system','分镜已整理好，可写入时间轴预演。',false);
+      if(!selected||longPlan){
+        message('system','按你填写的机位标签整理了分镜，未调用 AI。',false);
         return;
       }
     }
@@ -376,6 +534,7 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
       const reason=error.name==='TimeoutError'?'请求超时，可能已计费，请先核对星核任务记录':error instanceof TypeError||error instanceof SyntaxError?'服务未返回有效指令，请检查连接后重试':error.message;
       waiting.remove();message('system',reason,false);
       if(!plan&&!input.value){input.value=text;editor.paint();}
+      if(error.status===401)reconnect();
     }finally{
       waiting.remove();pending=false;send.disabled=false;
     }
@@ -384,14 +543,16 @@ export function setupDialogue({currentBackdrop,removalRequest,execute,applyFeedb
   return {close,
     snapshot(){
       const turns=[...log.querySelectorAll('.chat-turn')].slice(-60).map(turn=>({
-        role:turn.dataset.role,text:turn.querySelector('p').textContent,stamp:turn.querySelector('time').textContent,shot:turn.nextElementSibling?.shot
+        role:turn.dataset.role,text:turn.querySelector('p')?.textContent??turn.querySelector('textarea')?.value??'',
+        review:turn.querySelector('.prompt-review')?.dataset.source,original:turn.querySelector('.prompt-review')?.original,
+        stamp:turn.querySelector('time').textContent,shot:turn.nextElementSibling?.shot
       }));
       return {turns,history,open:!panel.hidden,scene:!mode.hidden,scroll:log.scrollTop};
     },
     resume(saved){
       for(const turn of saved.turns){
-        const line=message(turn.role,turn.text,false);
-        line.parentElement.querySelector('time').textContent=turn.stamp;
+        const row=turn.review?reviewPrompt(turn.text,turn.review,turn.original):message(turn.role,turn.text,false).parentElement;
+        row.querySelector('time').textContent=turn.stamp;
         if(turn.shot)editor.output(log,turn.shot.plan,turn.shot.snapshot);
       }
       history.push(...saved.history);

@@ -11,7 +11,7 @@ const down=/下楼梯|下楼|下台阶|(?:楼梯|台阶).{0,5}(?:下来|走下|�
 const up=/上楼梯|上楼|上台阶|(?:楼梯|台阶).{0,5}(?:上去|走上|跑上|往上)/;
 const jump=/跳下来|跃下来|跳下|跃下|跳起|起跳|跳跃|跳到|纵身一跃/;
 const duel=/打(?:了)?起来|打斗|对打|交手|搏斗|互殴|打架|交战|打作一团|扭打|开打|互相出拳/;
-const punch=/右直拳|左直拳|出拳|挥拳|直拳|打拳|格挡|防守|闪避|躲闪/;
+const punch=/右直拳|左直拳|左勾拳|右勾拳|转身肘击|出拳|挥拳|直拳|打拳|格挡|防守|闪避|躲闪/;
 const travel=/向前走|往前走|走路|向前跑|往前跑|跑步|奔跑|向后退|后退|向左移动|向右移动|向左走|向右走/;
 const turn=/向左转|左转|向右转|右转|转身|回头看/;
 
@@ -85,6 +85,7 @@ export function blocking(text,cast,shot,asset,track){
         const [clip]=compileSteps({steps:[{pose:'fight',label:name,seconds:beat.length}]},beat.start,facing);
         clip.strike=name;
         if(beats)clip.duel=true;
+        if(beat.tempo)clip.tempo=beat.tempo;
         if(name==='俯身回旋踢'||name==='后仰闪避')clip.spin=name==='俯身回旋踢'?'kick':'evade';
         if(partner)clip.opponentId=(other?lead:partner).id;
         patch.clips.push(clip);

@@ -1,3 +1,5 @@
+import {frameMoves,isFraming} from './framing-presets.js';
+import {joins,joinId,readJoin} from './transitions.js';
 // Vocabulary reference: https://github.com/byteplus-sa/ark-director/tree/main/.agents/skills
 // seedance-lighting-presets and seedance-camera-presets. Local Chinese recipes and Three.js approximations.
 export const lights = {
@@ -15,6 +17,7 @@ export const lights = {
   beauty:['正面美人光','正前略高的柔光均匀照亮双眼，鼻下留短影',[0,4,7],0xffeee5,2.6,2,1]
 };
 export const moves = {
+  ...frameMoves,
   push:['缓慢推进','沿视轴由远及近，主体逐渐占满画面，落幅缓停',/推进|推近|推镜/],
   pull:['渐远拉镜','从主体向后退，逐步交代周围空间与人物关系',/拉远|后退|拉镜/],
   orbit:['弧形环绕','以主体为中心绕行60°，前后景产生视差，保持主体居中',/环绕|绕拍/],
@@ -31,9 +34,13 @@ export const moves = {
   fixed:['固定镜头','锁定机位和焦距，让画面内的动作带动节奏',/固定|静止|不动/]
 };
 export const banks={lighting:lights,movement:moves};
-export const labels={lighting:'光效',movement:'运镜'};
+export const labels={lighting:'光效',movement:'镜头'};
 export function identify(bank,text){
-  const exact=Object.keys(bank).filter(id=>text.includes(bank[id][0])).sort((a,b)=>bank[b][0].length-bank[a][0].length);
+  if(bank===moves){
+    const framing=Object.keys(frameMoves).find(id=>text.includes('@'+bank[id][0])||text.trim()===bank[id][0]);
+    if(framing)return framing;
+  }
+  const exact=Object.keys(bank).filter(id=>!isFraming(id)&&text.includes(bank[id][0])).sort((a,b)=>bank[b][0].length-bank[a][0].length);
   if(exact.length)return exact[0];
   if(bank===moves)return ['reverse','left','zoom','tele','fixed',...Object.keys(moves)].find(id=>moves[id][2].test(text));
   if(/伦[伯勃]朗/.test(text))return 'rembrandt';
@@ -53,7 +60,8 @@ export function compilePlan(draft,camera,resolveCamera){
   if(typed.length&&draft.rows.length)throw Error('已有分段，请把时间写在分段栏，避免重复。');
   const rows=typed.length?typed:draft.rows;
   const globalLight=draft.lighting||identify(lights,intro);
-  const globalMove=draft.movement||identify(moves,intro);
+  const globalJoin=readJoin(intro);
+  const globalMove=draft.movement||identify(moves,intro)||(globalJoin==='continuous'?'orbit':undefined);
   if(!rows.length&&!draft.lighting&&!draft.movement&&!/@/.test(intro))return null;
   if(!rows.length&&!globalLight&&!globalMove)return null;
   const used=new Map();
@@ -74,7 +82,8 @@ export function compilePlan(draft,camera,resolveCamera){
       if(!snapshot)throw Error('第 '+(i+1)+' 段的机位已移除，请重新选择。');
       used.set(cameraId,snapshot);
     }
-    return {cameraId,start,end,frame,detail,lighting,movement,source:row.source,from:row.from,to:row.to};
+    const joinStyle=readJoin(frame+' '+detail)||globalJoin||row.joinStyle;
+    return {cameraId,start,end,frame,detail,lighting,movement,source:row.source,from:row.from,to:row.to,...(joinStyle?{joinStyle}:{})};
   });
   const cameras=[...used.values()];
   const lines=['分镜方案 · '+cameras.map(c=>{
@@ -86,7 +95,8 @@ export function compilePlan(draft,camera,resolveCamera){
     const l=lights[s.lighting],m=moves[s.movement];
     const detail=m?s.detail.replace(new RegExp('^@?'+m[0]+'[，,、 ]*'),''):s.detail;
     const frame=l&&s.frame.replace(/^@/,'')===l[0]?'':s.frame;
-    const tag=cameraTag(used.get(s.cameraId).name,s.movement||'fixed',s.end-s.start);
+    const join=s.joinStyle&&s.joinStyle!==globalJoin?' @'+joins[s.joinStyle][0]:'';
+    const tag=cameraTag(used.get(s.cameraId).name,s.movement||'fixed',s.end-s.start)+join;
     lines.push([tag,s.start+'–'+s.end+' 秒',frame&&'画面 · '+frame,l&&'光效 @'+l[0]+' '+l[1],(m||detail)&&'运镜 '+[m?.[1],detail].filter(Boolean).join('，')].filter(Boolean).join('  '));
   }
   return {shots,replaceIds:draft.replaceIds,camera:cameras[0],cameras,intro,text:lines.filter(Boolean).join('\n')};
@@ -123,14 +133,15 @@ export function parseCameraTags(text,cameras,links=[]){
     if(!matched.length)matched=cameras.filter(c=>canonical(c.name)===canonical(name));
     if(matched.length!==1)throw Error('请在左侧「机位」添加或确认「'+name+'」，名称需唯一。');
     const cameraId=matched[0].id;
-    const movement=Object.keys(moves).find(id=>moves[id][0]===mode);
-    if(!movement)throw Error('未找到运镜「'+mode+'」，请从运镜库选择。');
+    const joinStyle=joinId(mode);
+    const movement=joinStyle?(joinStyle==='continuous'?'orbit':'fixed'):Object.keys(moves).find(id=>moves[id][0]===mode);
+    if(!movement)throw Error('未找到镜头「'+mode+'」，请从镜头库选择。');
     if(!Number.isFinite(length)||length<.2)throw Error('第 '+(i+1)+' 段运镜时长至少 0.2 秒。');
     const frame=text.slice(m.index+m[0].length,matches[i+1]?.index).replace(/^[，,；;：:\s→]+|[，,；;\s→]+$/g,'');
     if(incomplete(frame))throw Error('请检查下一段运镜时长。');
     const start=cursor;cursor=seconds(cursor+length);
     const source=links.find(link=>link.at===m.index)?.source;
-    return {source,cameraId,start,end:cursor,movement,frame:i<matches.length-1?frame.replace(/[，,；;\s]*(?:接着|然后|再切到|切到)$/,''):frame};
+    return {source,cameraId,start,end:cursor,movement,...(joinStyle?{joinStyle}:{}),frame:i<matches.length-1?frame.replace(/[，,；;\s]*(?:接着|然后|再切到|切到)$/,''):frame};
   });
   return {cameraId:rows[0].cameraId,rows,intro:text.slice(0,matches[0].index).trim()};
 }

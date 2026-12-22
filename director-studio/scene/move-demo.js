@@ -1,5 +1,9 @@
 import {T} from './scene.js?v=sequence1';
 import {sampleShots} from './shot-preview.js?v=20261219a';
+import {composeFrame} from './framing.js';
+import {joins} from '../transitions.js';
+import {joinPose} from './join-pose.js';
+import {isFraming,isShoulder} from '../framing-presets.js';
 
 // A self-contained miniature set. Foreground pylons, deck seams and the skyline
 // provide depth cues even when the subject stays the same size (dolly zoom).
@@ -24,6 +28,8 @@ export function createDemo(){
   }
   const block=(...args)=>shape(box,...args),round=(...args)=>shape(sphere,...args);
   // Orange pressure suit, helmet and reflective visor.
+  const suit=new T.Group();scene.add(suit);
+  const start=scene.children.length;
   block(black,0,1.02,-.185,.44,.56,.24);
   round(sand,0,1,0,.51,.73,.37);
   round(black,0,.77,0,.47,.17,.38);
@@ -56,6 +62,13 @@ export function createDemo(){
       block(blue,x,h-.1,-12.18+(i%4),.52,.04,.02);
     }
   }
+  for(const child of scene.children.slice(start)){
+    if(Math.abs(child.position.x)<.6)suit.add(child);
+  }
+  const partner=suit.clone(),teal=matte(0x188b9c);
+  partner.traverse(mesh=>{if(mesh.material===sand)mesh.material=teal;});
+  scene.add(partner);
+  const cast=[suit,partner].map(root=>({visual:{root,height:1.82}}));
   block(matte(0x243043),0,-.071,0,40,.14,40);
   for(let i=-10;i<6;i++)block(black,0,0,i,15,.004,.022);
   round(black,0,.004,0,1,.009,.55);
@@ -67,7 +80,10 @@ export function createDemo(){
   for(let i=0;i<100;i++)points.push(Math.sin(i*32)*6,Math.cos(i*127)*4+3,-1-i%9);
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3)),new T.PointsMaterial({color:0xffdeac,size:.027}));
   scene.add(dust);
-  function draw(mode,t){
+  function draw(mode,t,overlay=''){
+    const pair=isShoulder(mode);
+    partner.visible=pair;partner.rotation.y=Math.PI;partner.position.z=1.65;
+    suit.rotation.y=isFraming(mode)&&!pair ? .18*Math.sin(t*Math.PI*2) : 0;
     const aim=new T.Vector3(0,1.04,0);
     camera.position.set(0,mode==='drop'?2.3:mode==='rise'?.55:1.21,3.5);
     if(mode==='slide'||mode==='left'){
@@ -76,7 +92,18 @@ export function createDemo(){
     if(mode==='tilt')aim.y=.68;
     if(mode==='pan')aim.x=-.74;
     const focal=sampleShots({clips:[{mode,start:0,length:1,from:0,to:1}]},t,camera.position,aim,mode==='zoom'?27:30);
-    camera.setFocalLength(focal);camera.lookAt(aim);
+    const framing=isFraming(mode)&&composeFrame({mode,frame:overlay,start:0,length:1,from:0,to:1},t,pair?cast:[cast[0]],camera.aspect,camera.position,aim);
+    if(framing){camera.position.copy(framing.position);aim.copy(framing.target);}
+    if(Object.hasOwn(joins,mode)){
+      const near={position:new T.Vector3(-1.3,1.45,4.8),target:new T.Vector3(0,.96,0),focal:35};
+      const far={position:new T.Vector3(1.1,1.58,2.6),target:new T.Vector3(0,1.42,0),focal:60};
+      const scale=mode==='continuous'?1:mode==='whip'?5:2.4;
+      const pose=joinPose(near,far,mode,(t-.5)*scale+.5);
+      camera.position.copy(pose.position);camera.setFocalLength(pose.focal);camera.lookAt(pose.target);
+      if(pose.roll)camera.rotateZ(pose.roll);
+    }else{
+      camera.setFocalLength(framing?.focal||focal);camera.lookAt(aim);
+    }
     dust.position.y=t*.42;
     renderer.render(scene,camera);
     return renderer.domElement;

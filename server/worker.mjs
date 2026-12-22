@@ -39,7 +39,8 @@ export default {
       const {route,model,text,history,scene}=input;
       if(!Array.isArray(env.ALLOWED_MODELS)||!env.ALLOWED_MODELS.includes(route+'/'+model))
         return send({error:'此线路或模型未获授权'},403);
-      return send(await chat({key:env.MODEL_KEY,route,model},{text,images:input.images,history:history.slice(-6),scene,blender:input.blender===true}));
-    }catch(error){return send({error:error.publicMessage||'星核文本服务异常，请检查配置'},502);}
+      return send(await chat({key:env.MODEL_KEY,route,model},{text,images:input.images,history:history.slice(-6),scene,
+        storyboard:input.blender?undefined:input.storyboard,blender:input.blender===true}));
+    }catch(error){return send({error:error.publicMessage||'星核文本服务异常，请检查配置'},error.status===401?401:502);}
   }
 };

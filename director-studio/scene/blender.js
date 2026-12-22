@@ -1,3 +1,4 @@
+import {localStudio,inspectBlender,describeBlender,sendBlender} from './blender-link.js';
 import {validateBlueprint} from './chat-layout.js?v=fix1';
 const $ = id => document.getElementById(id);
 import {templates} from './layout.js';
@@ -121,55 +122,61 @@ export function setupBlender({notify,load,project,busy,generate}){
     try{await sendFolder(recipe());}catch(error){status(error.message);}
   };
 
-  const endpoint='http://127.0.0.1:8765/build';
-  const local=['http://127.0.0.1:8764','http://localhost:8764'].includes(location.origin);
-  let probeId=0,retryTimer;
-  const guidance=local?'正在自动重连。若仍未连接，请确认已安装 Blender，并从桌面重新打开「空间导演台」。也可以直接导入 GLB。':'请展开「高级设置」连接 Blender 插件，或直接导入 GLB 文件。';
-  async function checkConnection(){
-    clearTimeout(retryTimer);
-    const id=++probeId;
-    const label=$('scene-ready'),help=$('scene-help');
-    label.textContent='检查 Blender 连接中';label.dataset.state='checking';
-    let connected=false;
-    if(local&&!directory){
-      try{
-        const res=await fetch(endpoint,{signal:AbortSignal.timeout(2500),credentials:'omit',redirect:'error'});
-        connected=res.ok&&await res.text()==='xinghe-blender-1';
-      }catch{}
-    }
-    if(id===probeId){
-      label.dataset.state=directory?'folder':connected?'ready':'offline';
-      label.textContent=directory?'已选择联动文件夹':connected?'Blender 已连接':'Blender 未连接';
-      help.hidden=!!directory||connected;
-      help.textContent=guidance;
-      if(local&&!help.hidden){
-        const link=document.createElement('a');
-        link.href='https://www.blender.org/download/';
-        link.target='_blank';
-        link.rel='noopener';
-        link.style.color='inherit';
-        link.textContent='下载 Blender';
-        help.append(' ',link);
+  let connection,checking;
+  function paintLink(result){
+    const connected=result.state==='ready',folder=result.state==='folder',web=result.state==='web';
+    for(const prefix of ['scene','chat']){
+      const label=$(prefix+'-ready'),help=$(prefix+'-help'),check=$(prefix+'-check'),choose=$(prefix+'-choose');
+      label.dataset.state=connected?'ready':folder?'folder':'offline';
+      label.textContent=connected?describeBlender(result):folder?'已选择联动文件夹':web?'网页版 · 插件联动':'Blender 未连接';
+      help.hidden=connected||folder;
+      help.textContent=help.hidden?'':describeBlender(result);
+      if(result.state==='missing'){
+        const a=document.createElement('a');
+        a.href='https://www.blender.org/download/';a.target='_blank';a.rel='noopener';a.textContent='下载 Blender';
+        help.append(' ',a);
       }
-      $('scene-check').hidden=help.hidden;
-      if(local&&!directory&&!connected)retryTimer=setTimeout(()=>{
-        if(!$('backdrop-panel').hidden&&!document.hidden)checkConnection();
-      },3000);
+      if(web){
+        const a=document.createElement('a');
+        a.href='http://127.0.0.1:8764/';a.target='_blank';a.rel='noopener';a.textContent='打开已启动的本地版';
+        help.append(' ',a);
+      }
+      check.hidden=folder||web||(prefix==='scene'&&connected);
+      choose.hidden=!result.picker||connected;
+      check.disabled=choose.disabled=false;
     }
-    return !!directory||connected;
   }
-  $('scene-check').onclick=checkConnection;
-  window.addEventListener('focus',()=>{if(!$('backdrop-panel').hidden)checkConnection();});
+  function checkConnection(action='status'){
+    if(directory){
+      connection={state:'folder'};paintLink(connection);
+      return Promise.resolve(connection);
+    }
+    if(checking)return checking;
+    for(const prefix of ['scene','chat']){
+      $(prefix+'-check').disabled=$(prefix+'-choose').disabled=true;
+      if(!connection||action!=='status'){
+        const label=$(prefix+'-ready');label.dataset.state='checking';
+        label.textContent=action==='choose'?'请选择 Blender…':'检查 Blender 连接中';
+      }
+    }
+    checking=inspectBlender(action).then(result=>{
+      if(directory)result={state:'folder'};
+      if(result.state==='cancelled'&&connection)result=connection;
+      connection=result;paintLink(result);
+      return result;
+    }).finally(()=>{checking=null;});
+    return checking;
+  }
+  for(const prefix of ['scene','chat']){
+    $(prefix+'-check').onclick=async()=>notify(describeBlender(await checkConnection('reconnect')));
+    $(prefix+'-choose').onclick=async()=>notify(describeBlender(await checkConnection('choose')));
+  }
+  window.addEventListener('focus',()=>{if(localStudio&&!pending)checkConnection();});
+  checkConnection();
   async function ready(){
     if(pending||busy())throw Error('请先暂停播放、录制或绘制，等待当前搭建完成。');
-    if(await checkConnection())return;
-    if(local){
-      for(let i=0;i<4;i++){
-        await new Promise(resolve=>setTimeout(resolve,1000));
-        if(await checkConnection())return;
-      }
-    }
-    throw Error('Blender 未连接。'+guidance);
+    const result=await checkConnection();
+    if(!['ready','folder'].includes(result.state))throw Error(describeBlender(result));
   }
   async function buildAI(value,options){
     const blueprint=validateBlueprint(value);
@@ -178,14 +185,13 @@ export function setupBlender({notify,load,project,busy,generate}){
     if(new Blob([body]).size>32768)throw Error('搭建单过大，请减少部件。');
     if(pending||busy())throw Error('请暂停播放、录制或绘制，等待当前搭建完成。');
     if(directory)return sendFolder(job,options);
-    if(!local)throw Error('请先连接 Blender。');
+    if(!localStudio)throw Error(describeBlender({state:'web'}));
     const task={project:project(),original:project().backdrop,controller:new AbortController()};
     pending=task;waiting(true);
     const timeout=setTimeout(()=>task.controller.abort(),110000);
     try{
       status('Blender 正在搭建 '+blueprint.name+'…');
-      const response=await fetch(endpoint,{method:'POST',body,headers:{'Content-Type':'application/json'},
-        signal:task.controller.signal,credentials:'omit',redirect:'error'});
+      const response=await sendBlender('build',body,task.controller.signal,connection);
       if(!response.ok)throw Error((await response.text()).slice(0,160)||'Blender 搭建失败');
       const file=await response.blob();
       if(task!==pending||busy()||task.project!==project()||task.original!==project().backdrop)
@@ -194,6 +200,7 @@ export function setupBlender({notify,load,project,busy,generate}){
       status('Blender 已生成 '+blueprint.name+'，可撤销');
     }catch(error){
       if(error.name==='AbortError')throw Error('已取消或等待 Blender 超时。');
+      checkConnection('reconnect');
       throw error;
     }finally{
       clearTimeout(timeout);

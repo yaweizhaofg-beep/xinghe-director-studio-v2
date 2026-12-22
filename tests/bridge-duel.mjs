@@ -34,7 +34,7 @@ if(process.env.SAVED)for(const actor of actors)cast.get(actor).path[0]=actor.pos
 import {GLTFLoader} from '../vendor/three/GLTFLoader.js';
 import {buildActor,renderPose} from '../director-studio/scene/scene.js';
 import {spaceCombatants,sceneCollision} from '../director-studio/scene/collision.js';
-import {duelPoint,duelPhase} from '../director-studio/scene/duel.js';
+import {duelPoint,duelPhase,combatBeat} from '../director-studio/scene/duel.js';
 import {liveClip,phase,routePhase} from '../director-studio/timeline/sequence.js';
 GLTFLoader.prototype.loadAsync=function(url){
   return this.parseAsync(new Uint8Array(readFileSync(new URL(url))).buffer,'');
@@ -56,11 +56,13 @@ for(let i=0;i<(process.env.SHORT?90:900);i++){
     const f=duelPhase(c,phase(c,t));
     const point=duelPoint(v.point,c.transition.yaw,c.strike,f);
     root.position.fromArray(point);root.rotation.y=c.transition.yaw;
-    renderPose({...item,...c.pose,collisionOnly:i%6!==0,beat:{name:c.strike,u:f,spin:c.spin,duel:c.duel}},0,0);
+    const beat=combatBeat(c,item.clips,t,f);
+    beat.offset=duelPoint([0,0,0],0,c.strike,f);
+    renderPose({...item,...c.pose,collisionOnly:i%6!==0,beat},0,0);
     if(i%31===1){
       const y=root.position.y;
       root.position.fromArray(point);root.rotation.set(0,c.transition.yaw,0,'YXZ');
-      renderPose({...item,...c.pose,beat:{name:c.strike,u:f,spin:c.spin,duel:c.duel}},0,0);
+      renderPose({...item,...c.pose,beat},0,0);
       assert.ok(Math.abs(y-root.position.y)<1e-6);
     }
     fighters.push({item,clip:c,point,u:f});

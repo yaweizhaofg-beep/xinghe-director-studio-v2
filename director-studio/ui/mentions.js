@@ -1,6 +1,7 @@
 import {portrait} from './skill-gallery.js?v=20261219b';
+import {categoryOf,frames} from '../framing-presets.js';
 
-const labels={actor:'角色',camera:'机位',lighting:'光效',movement:'运镜',duration:'时长'};
+const labels={actor:'角色',camera:'机位',lighting:'光效',movement:'镜头',transition:'衔接',duration:'时长'};
 const normalize=s=>s.toLowerCase().replace(/\s/g,'').replace('伦伯朗','伦勃朗');
 
 export function mentions({actors,cameras,banks,pick}){
@@ -20,7 +21,9 @@ export function mentions({actors,cameras,banks,pick}){
       padding:style.padding,width:field.clientWidth+'px',whiteSpace:field.tagName==='INPUT'?'pre':'pre-wrap',overflowWrap:'anywhere'});
     mirror.append(field.value.slice(0,end),mark);mark.textContent='\u200b';document.body.append(mirror);
     const x=rect.left+mark.offsetLeft-field.scrollLeft;
-    const y=step?.edit&&rect.top>popup.offsetHeight+18?rect.top:rect.top+mark.offsetTop-field.scrollTop;
+    // A multiline shot list can put the caret level with the Send button.
+    const above=(step?.edit||field.id==='prompt')&&rect.top>popup.offsetHeight+18;
+    const y=above?rect.top:rect.top+mark.offsetTop-field.scrollTop;
     mirror.remove();
     popup.style.left=Math.max(8,Math.min(x-18,innerWidth-popup.offsetWidth-8))+'px';
     popup.style.top=Math.max(8,y-popup.offsetHeight-10<8&&y+34+popup.offsetHeight<innerHeight?y+34:y-popup.offsetHeight-10)+'px';
@@ -97,8 +100,9 @@ export function mentions({actors,cameras,banks,pick}){
       const id=Number(query.replace(/s$/,''));
       if(Number.isFinite(id)&&id>=.2)groups.duration=[{id,name:id+'s'}];
     }
-    const sets=Object.entries(groups).filter(([k])=>!category||category===k).map(([kind,items])=>
-      items.filter(o=>normalize(o.name).includes(normalize(query))||normalize(labels[kind]+o.name).startsWith(normalize(query)))
+    const sets=Object.entries(groups).filter(([k])=>!category||category===k||(!step&&category==='movement'&&k==='transition')).map(([kind,items])=>
+      items.filter(o=>normalize(o.name).includes(normalize(query))||normalize(labels[kind]+o.name).startsWith(normalize(query))||
+        (kind==='movement'&&frames[o.id]&&[categoryOf(o.id)+o.name,frames[o.id][1]+'mm'].some(s=>s.startsWith(normalize(query)))))
         .map(({name,id})=>({kind,name,id})));
     choices=sets.flatMap(a=>a.slice(0,1)).concat(sets.flatMap(a=>a.slice(1)));
     if(query)choices.sort((a,b)=>Number(normalize(b.name)===normalize(query))-Number(normalize(a.name)===normalize(query)));
@@ -107,7 +111,8 @@ export function mentions({actors,cameras,banks,pick}){
       const b=document.createElement('button'),hint=document.createElement('small');
       b.type='button';b.role='option';b.id='mention-'+i;b.dataset.bank=o.kind;
       if(o.kind==='lighting')b.append(portrait(o.id));
-      hint.textContent=step?.original==='@'+o.name?'当前':labels[o.kind];b.append('@'+o.name,hint);
+      const label=o.kind==='movement'&&frames[o.id]?categoryOf(o.id)+' · '+frames[o.id][1]+' mm':labels[o.kind];
+      hint.textContent=step?.original==='@'+o.name?'当前':label;b.append('@'+o.name,hint);
       b.onclick=()=>choose(o);list.append(b);
     });
     if(!choices.length)list.textContent='无匹配项，换个关键词试试';
@@ -139,7 +144,10 @@ export function mentions({actors,cameras,banks,pick}){
   window.addEventListener('resize',close);
   function bind(input){
     input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);
-    input.addEventListener('input',e=>{if(!e.isComposing)search(input);});
+    input.addEventListener('input',e=>{
+      if(e.inputType==='insertFromPaste'&&input.value.includes('@')&&input.value.includes('\n'))return close();
+      if(!e.isComposing)search(input);
+    });
     input.addEventListener('compositionend',()=>search(input));
     input.addEventListener('blur',e=>{if(field===input&&!popup.contains(e.relatedTarget))close();});
     input.addEventListener('keydown',e=>{

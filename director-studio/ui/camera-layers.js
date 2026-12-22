@@ -1,4 +1,5 @@
 import {icon} from './icons.js?v=cinema1';
+import {categoryOf,frames} from '../framing-presets.js';
 import {lights,moves,seconds} from '../cinematography.js?v=20261219b';
 import {clipsFor} from '../timeline/sequence.js?v=20261219a';
 
@@ -64,8 +65,13 @@ export function cameraLayers(list,{selectCamera,locate,lookup,insertShot,changeM
   function chooseMove(anchor,item,clip){
     picker.replaceChildren(node('strong','',item.name+(clip?' · 替换运镜':' · 添加运镜')));
     const length=clip?null:durationField(2);
+    let last;
     for(const [mode,[name]] of Object.entries(moves)){
+      const group=categoryOf(mode);
+      if(group!==last)picker.append(node('strong','',group));
+      last=group;
       const option=node('button','',name);
+      if(frames[mode])option.title=frames[mode][1]+' mm · '+frames[mode][4];
       option.type='button';option.ariaPressed=String(mode===clip?.mode);
       option.onclick=()=>{
         if(length&&!length.reportValidity())return;
@@ -157,6 +163,8 @@ export function cameraLayers(list,{selectCamera,locate,lookup,insertShot,changeM
   }
   function settings(item){
     const parts=[Math.round(item.focal)+' mm',lookup(item.aim)?.name||'固定方向'];
+    if(item.stabilization)parts.push(item.stabilization===2?'强防抖':'标准防抖');
+    if(item.path.length>1)parts.push('移动路径');
     if(item.locked)parts.push('已锁定');
     if(item.hidden)parts.push('已隐藏');
     return parts.join(' · ');
@@ -166,13 +174,14 @@ export function cameraLayers(list,{selectCamera,locate,lookup,insertShot,changeM
     const tree=document.createDocumentFragment();
     for(const item of items.filter(i=>i.type==='camera')){
       const group=node('section','cam-layer');
+      group.dataset.cameraId=item.id;
       const head=node('div','cam-head');
       const fold=node('button','cam-fold','›');
       const select=node('button','cam-select');
       const name=node('span','cam-name',item.name);
-      name.title=item.name;
+      name.title=item.name+' · 右键编辑路径或设置防抖';
       select.append(icon('camera'),name,node('small','cam-live','出画'));
-      select.title='选择'+item.name+'并打开机位设置';
+      select.title='选择'+item.name+'并打开机位设置 · 右键编辑路径';
       select.onclick=()=>selectCamera(item.id);
       const content=node('div','cam-content');
       const meta=node('div','cam-meta',settings(item));

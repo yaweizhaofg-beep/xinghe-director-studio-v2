@@ -1,4 +1,5 @@
 import {moves,lights,seconds} from '../cinematography.js?v=20261219b';
+import {isFraming} from '../framing-presets.js';
 
 // Build the replacement tracks first. A stale reference, lock or collision must
 // leave every camera unchanged, including cuts after the edited shot.
@@ -28,9 +29,11 @@ export function editShots(items,shots){
       mode,length,lighting,label:[moves[mode][0],lights[lighting]?.[0]].filter(Boolean).join(' · ')};
     if(length!==original?.length)delete clip.normalLength;
     if(mode!==original?.mode){
+      if(isFraming(original?.mode))delete clip.followCast;
       Object.assign(clip,{from:0,to:1});
       if(clip.duelCamera){delete clip.duelCamera;delete clip.duelGroup;delete clip.accents;delete clip.followCast;}
     }else if(clip.duelCamera)clip.label=original.label;
+    if(shot.joinStyle)clip.joinStyle=shot.joinStyle;
     if(shot.frame)clip.frame=shot.frame;
     if(shot.detail)clip.detail=shot.detail;
     if(original)edits.set(original,{target,clip});

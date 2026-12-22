@@ -1,0 +1,55 @@
+#labels .tag[data-camera-id]{pointer-events:auto;cursor:context-menu}
+#stage.drawing-route #labels .tag{pointer-events:none}
+#camera-panel .path-note{display:block;color:#b4b7c6;font-size:12px;margin:8px 0 12px}
+#stage #context-menu{z-index:100}
+#camera-path-editor{width:min(1160px,96vw);height:min(740px,94vh);max-width:96vw;max-height:94vh;padding:0;box-sizing:border-box;background:#191b23;border:1px solid #41434f;color:#ebebf2;border-radius:16px;margin:auto;overflow:hidden;font:13px/1.45 "Microsoft YaHei",system-ui,sans-serif;box-shadow:0 22px 84px #0009}
+#camera-path-editor::backdrop{background:#05070fc4}
+#camera-path-editor[open]{display:flex;flex-direction:column}
+#camera-path-editor :is(button,select,input){font:inherit;background:#292c38;color:#eeeef3;border:1px solid #414452;border-radius:7px;margin:0;min-width:0;box-sizing:border-box;line-height:20px;height:32px;padding:4px 10px;white-space:nowrap}
+#camera-path-editor button{cursor:pointer;width:auto}
+#camera-path-editor button:hover{background:#393d4a}
+#camera-path-editor button:disabled{opacity:.36;cursor:default}
+#camera-path-editor button[aria-pressed=true]{background:#4c392e;border-color:#8f603f;color:#ffbc88}
+#camera-path-editor [data-do=save]{background:#ffac69;color:#241912;border-color:#ffac69;font-weight:600}
+#camera-path-editor [data-do=delete]{color:#ff9a93;border-color:#693e42;background:#35262d;width:100%}
+#camera-path-editor :is(.cp-top,.cp-bar,.cp-bar>div,.cp-info,.cp-grow,.cp-scrub,.cp-side>label){display:flex;align-items:center;gap:7px}
+#camera-path-editor .cp-top{padding:14px 18px;border-bottom:1px solid #343644}
+#camera-path-editor .cp-top strong{font-size:16px}
+#camera-path-editor [data-name]{color:#ffba84;margin-right:auto;padding-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#camera-path-editor .cp-main{display:grid;grid-template-columns:minmax(0,1fr) 268px;flex:1;min-height:0}
+#camera-path-editor .cp-left{min-width:0;display:flex;flex-direction:column;min-height:0}
+#camera-path-editor .cp-bar{padding:10px 16px;justify-content:space-between;flex-wrap:wrap}
+#camera-path-editor [data-zoom]{text-align:center;width:48px}
+#camera-path-editor .cp-plane{flex:1;position:relative;min-height:0;overflow:hidden;background:#12151e}
+#camera-path-editor .cp-plane :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%}
+#camera-path-editor .cp-plane canvas{opacity:.42;filter:saturate(.6) brightness(.76)}
+#camera-path-editor svg{touch-action:none;cursor:grab;user-select:none}
+#camera-path-editor svg:active{cursor:grabbing}
+#camera-path-editor .grid{stroke:#c0ccea24;pointer-events:none}
+#camera-path-editor .curve{fill:none;stroke:#ffac69;stroke-width:3;filter:drop-shadow(0 1px 2px #0009)}
+#camera-path-editor .hit{stroke:transparent;fill:none;stroke-width:15;cursor:copy}
+#camera-path-editor .knot{fill:#222839;stroke:#ffb875;stroke-width:2;cursor:move}
+#camera-path-editor :is(.current,.knot:hover){fill:#ffb875;stroke:white}
+#camera-path-editor .arm{stroke:#7ddcff;stroke-width:1.5;stroke-dasharray:5 3}
+#camera-path-editor .grip{fill:#89dfff;stroke:#152b38;stroke-width:2;cursor:crosshair}
+#camera-path-editor .marker{fill:#ffe9bc33;stroke:white;stroke-width:1.5;pointer-events:none}
+#camera-path-editor svg text{font:12px "Microsoft YaHei",sans-serif;fill:white;stroke:#10121c;paint-order:stroke;stroke-width:3px;pointer-events:none}
+#camera-path-editor [data-scale]{position:absolute;left:14px;bottom:12px;background:#11141dcd;border-radius:6px;padding:4px 8px;font-size:12px;pointer-events:none}
+#camera-path-editor .cp-foot{padding:12px 16px;font-size:12px;color:#c1c5d5}
+#camera-path-editor .cp-side{padding:16px;overflow:auto;border-left:1px solid #343644}
+#camera-path-editor .cp-screen{background:#0b0e15;border-radius:8px;overflow:hidden;display:grid;place-items:center}
+#camera-path-editor .cp-screen canvas{width:auto;height:auto;max-width:100%;max-height:160px}
+#camera-path-editor .cp-scrub{margin:8px 0 16px}
+#camera-path-editor [type=range]{accent-color:#ffaf70;flex:1;min-width:0;padding:0}
+#camera-path-editor output{color:#d3d5e2;font-variant-numeric:tabular-nums}
+#camera-path-editor .cp-side>label{justify-content:space-between}
+#camera-path-editor select{width:60%}
+#camera-path-editor :is(.cp-xyz,.cp-pair,.cp-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
+#camera-path-editor .cp-xyz{grid-template-columns:repeat(3,minmax(0,1fr))}
+#camera-path-editor :is(.cp-xyz,.cp-pair) label{display:block;color:#bfc3d3;font-size:12px;min-width:0}
+#camera-path-editor input[type=number]{display:block;width:100%;margin-top:4px;padding:4px 5px}
+#camera-path-editor .cp-info{border-top:1px solid #393c49;padding-top:14px;justify-content:space-between}
+#camera-path-editor [data-length]{color:#ffbd87}
+#camera-path-editor .cp-grow span{margin-right:auto}
+#camera-path-editor [data-note]{font-size:12px;color:#b8bdcd;line-height:1.65;margin:12px 0}
+@media(max-width:720px){#camera-path-editor .cp-main{display:flex;flex-direction:column;overflow:auto}#camera-path-editor .cp-left{flex:none;height:48vh}#camera-path-editor .cp-side{overflow:visible}#camera-path-editor .cp-top{padding:8px;gap:4px}#camera-path-editor .cp-top strong{display:none}#camera-path-editor .cp-bar{padding:6px}#camera-path-editor .cp-foot{padding:5px;font-size:11px}}

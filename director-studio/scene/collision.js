@@ -36,37 +36,62 @@ export function actorCapsules(item){
 // Bound the necessary retreat along the line between the two stances. Use the
 // animated bones (including palm tips), so changing rigs or speed still works.
 // The result is evaluated from scratch on every pose, including seeks/exports.
-export function combatRetreat(left,right,axis,limit=.6){
+export function combatRetreat(left,right,axis,limit=.6,clearance=.018){
  // Compare both depth and lateral clearance. Checking just the instantaneous
  // distance misses a foot which has already crossed behind a raised guard.
  const offsetA=V(),offsetB=V();
+ const pad=clearance+.007,fade=clearance+.057;
  let move=0;
  for(const a of left)for(const b of right){
    const radius=a.r+b.r;
    const overlap=Math.max(a.a.dot(axis),a.b.dot(axis))-Math.min(b.a.dot(axis),b.b.dot(axis));
-   if(overlap+radius+.025<=move)continue;
+   if(overlap+radius+pad<=move)continue;
    const distanceAt=d=>segmentDistance(a.a,a.b,offsetA.copy(b.a).addScaledVector(axis,d),offsetB.copy(b.b).addScaledVector(axis,d));
    // Distance between two convex segments is convex along this line. Find
    // the closest approach first, then the exit on its far side.
    let low=0,high=Math.max(0,overlap);
-   if(distanceAt(0)>high+radius+.075)continue;
+   if(distanceAt(0)>high+radius+fade)continue;
    for(let n=0;n<12&&high-low>.001;n++){
      const third=(high-low)/3;
      if(distanceAt(low+third)<distanceAt(high-third))high-=third;
      else low+=third;
    }
    const gap=distanceAt(low)-radius;
-   if(gap>=.075)continue;
-   high=overlap+radius+.025;
+   if(gap>=fade)continue;
+   high=overlap+radius+pad;
    for(let n=0;n<10&&high-low>.001;n++){
      const mid=(low+high)/2;
-     if(distanceAt(mid)<radius+.018)low=mid;else high=mid;
+     if(distanceAt(mid)<radius+clearance)low=mid;else high=mid;
    }
-   move=Math.max(move,high*(1-T.MathUtils.smoothstep(gap,.012,.075)));
+   move=Math.max(move,high*(1-T.MathUtils.smoothstep(gap,clearance,fade)));
  }
  return Math.min(limit,move);
 }
 
+// Surface clearance in metres at reference height. These are targets for the
+// contact window, never a reason to undo a dodge or override a collision.
+export const contactBands={hand:[.025,.07],foot:[.045,.12]};
+function closeStrike(attack,defence,own,other,u,scale){
+ if(/后空翻|下腰闪避|后仰闪避|交错回望/.test(defence))return 0;
+ const part=/直拳|勾拳/.test(attack)?(attack.startsWith('左')?'Lhand':'Rhand'):
+   attack==='转身肘击'?'Rforearm':/踢|扫堂腿/.test(attack)?'Rfoot':null;
+ if(!part)return 0;
+ const weight=T.MathUtils.smoothstep(u,.12,.39)*(1-T.MathUtils.smoothstep(u,.63,.88));
+ if(!weight)return 0;
+ const [low,high]=contactBands[part==='Rfoot'?'foot':'hand'].map(x=>x*scale);
+ let nearest=Infinity,gap=Infinity;
+ for(const a of own)for(const b of other){
+   const clearance=segmentDistance(a.a,a.b,b.a,b.b)-a.r-b.r;
+   if(clearance<=low)return 0;
+   nearest=Math.min(nearest,clearance);
+   if(a.name===part)gap=Math.min(gap,clearance);
+ }
+ const target=(low+high)/2;
+ if(!Number.isFinite(gap)||gap<=target)return 0;
+ // A translation cannot decrease any pair's distance by more than its length.
+ const limit=(part==='Rforearm'?.19:part==='Rfoot'?.14:.12)*scale;
+ return weight*Math.min(nearest-low,gap-target,limit);
+}
 export function spaceCombatants(fighters){
  for(let i=0;i<fighters.length;i++)for(let j=i+1;j<fighters.length;j++){
    const {item:a,clip:first,point:p,u:firstPhase}=fighters[i],{item:b,clip:second,point:q,u:secondPhase}=fighters[j];
@@ -75,16 +100,24 @@ export function spaceCombatants(fighters){
    const axis=V().fromArray(q).sub(V().fromArray(p));axis.y=0;
    if(axis.lengthSq()<1e-8)continue;
    const span=axis.length();axis.normalize();
-   let move=combatRetreat(actorCapsules(a),actorCapsules(b),axis);
+   const left=actorCapsules(a),right=actorCapsules(b);
+   const reach=(a.visual.height*(a.scale?.[1]||1)+b.visual.height*(b.scale?.[1]||1))/3.5;
+   const moves=first.strike+' '+second.strike;
+   const band=/踢|扫堂腿/.test(moves)?contactBands.foot:/直拳|勾拳|肘击/.test(moves)?contactBands.hand:null;
+   const clearance=first.duel&&second.duel&&band?Math.max(.018,band[0]*reach):.018;
+   let move=combatRetreat(left,right,axis,.6,clearance);
    if(first.spin&&second.spin&&first.spin!==second.spin){
      // When only one clip is retimed, the guard can return before the leg
      // folds. Give the defender room throughout the sweep, not just on impact.
      const kick=first.spin==='kick'?firstPhase:secondPhase;
      const mismatch=Math.abs(firstPhase-secondPhase);
-     const reach=(a.visual.height*(a.scale?.[1]||1)+b.visual.height*(b.scale?.[1]||1))/3.5;
      const sweep=T.MathUtils.smoothstep(kick,.22,.46)*(1-T.MathUtils.smoothstep(kick,.7,.9));
      const retreat=.34*sweep*T.MathUtils.smoothstep(mismatch,.035,.21);
      move=Math.max(move,Math.min(.6,(1.18+retreat)*reach-span));
+   }
+   if(!move&&first.duel&&second.duel&&span<1.65*reach&&Math.abs(firstPhase-secondPhase)<.05){
+     move=-Math.max(closeStrike(first.strike,second.strike,left,right,firstPhase,reach),
+       closeStrike(second.strike,first.strike,right,left,secondPhase,reach));
    }
    if(!move)continue;
    // Preserve the kick's planted foot. A locked partner never changes position.

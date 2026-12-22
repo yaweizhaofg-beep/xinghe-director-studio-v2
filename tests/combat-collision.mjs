@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {GLTFLoader} from '../vendor/three/GLTFLoader.js';
 import {T,buildActor,renderPose} from '../director-studio/scene/scene.js';
-import {sceneCollision,spaceCombatants} from '../director-studio/scene/collision.js';
+import {sceneCollision,spaceCombatants,segmentDistance,contactBands} from '../director-studio/scene/collision.js';
+import {duelPoint,duelPhase,combatBeat} from '../director-studio/scene/duel.js';
+import {categories,wording} from '../director-studio/ui/actions.js';
 import {performance as stage} from '../director-studio/timeline/performance.js';
 
 // Load the real skeletons and skin weights without a browser or GPU.
@@ -21,7 +23,8 @@ for(const a of actors){
 }
 const frame='站前广场。0—2秒 @角色A 连续直拳，@角色B 格挡。2—4秒 @角色B 突然反击。4—7秒 @角色A 俯身回旋踢，@角色B 后仰闪避。';
 const plan=stage(actors,[{frame,start:0,end:12}],'',{x:0,y:0,z:0,blueprint:{parts:[['box','站前广场',0,0,-.15,22,20,.15]]}});
-const clips=actors.map(a=>plan.get(a).clips[0]);
+assert.deepEqual(plan.get(actors[0]).clips.map(c=>c.strike),['左直拳','右直拳','左直拳','抬臂格挡','俯身回旋踢']);
+const clips=actors.map(a=>plan.get(a).clips.find(c=>c.spin));
 assert.deepEqual(clips.map(c=>c.spin),['kick','evade']);
 const floor=new T.Mesh(new T.BoxGeometry(6,.2,6));
 floor.name='地面';floor.position.y=-.1;
@@ -61,5 +64,44 @@ for(const reverse of [true,false]){
   pose(fighters,0,1);
   assert.equal(sceneCollision(actors).hit?.kind,'actor');
   for(const a of actors)delete a.locked;
+}
+const [,template,end]=categories.flatMap(([,items])=>items).find(([label])=>label.startsWith('威亚快打'));
+const frame8=wording(template,...actors.map(a=>a.name));
+const combo=stage(actors,[{frame:frame8,start:0,end}]);
+const tracks=actors.map(a=>combo.get(a).clips);
+assert.equal(tracks[0].length,14);
+assert.ok(tracks[0].some(c=>c.strike==='后空翻'));
+assert.ok(tracks[1].some(c=>c.strike==='威亚转体踢'));
+for(const [fps,reverse] of [[24,false],[30,true],[60,false]]){
+  let previous=null,firstPunch=Infinity,upsideDown=false;
+  for(let tick=0;tick<=end*fps;tick++){
+    const time=tick/fps;
+    const fighters=actors.map((item,i)=>{
+      const track=tracks[reverse?1-i:i],clip=track.findLast(c=>c.start<=time);
+      const u=duelPhase(clip,(time-clip.start)/clip.length);
+      const beat=combatBeat(clip,track,time,u);
+      const yaw=i?-Math.PI/2:Math.PI/2;
+      const point=duelPoint([i?.59:-.59,0,0],yaw,clip.strike,u);
+      beat.offset=duelPoint([0,0,0],0,clip.strike,u);
+      const root=item.visual.root;
+      root.position.fromArray(point);
+      root.rotation.set(0,yaw,0,'YXZ');
+      renderPose({...item,pose:'fight',beat,collisionOnly:true},0,0);
+      return {item,point,clip:{...clip,opponentId:actors[1-i].id},u};
+    });
+    spaceCombatants(fighters);
+    const {hit,groups}=sceneCollision(actors,previous,floor);
+    assert.equal(hit,null,JSON.stringify({fps,time,hit}));
+    previous=groups;
+    const lead=Number(reverse);
+    const part=name=>groups[lead].find(c=>c.name===name);
+    if(time<tracks[0][0].length){
+      const h=part('Lhand');
+      for(const p of groups[1-lead])firstPunch=Math.min(firstPunch,segmentDistance(h.a,h.b,p.a,p.b)-h.r-p.r);
+    }
+    if(fighters[lead].clip.strike==='后空翻'&&part('head').a.y<part('pelvis').a.y-.3)upsideDown=true;
+  }
+  assert.ok(upsideDown);
+  assert.ok(firstPunch>=contactBands.hand[0]-.001&&firstPunch<=contactBands.hand[1]+.01,firstPunch);
 }
 console.log('Paired combat collision checks OK');

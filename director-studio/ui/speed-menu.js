@@ -16,7 +16,7 @@ export function speedMenu(){
   box.oncontextmenu=e=>e.preventDefault();
   return function open(e,item,c,partner,apply){
     box.querySelector('strong').textContent='片段调速 · '+item.name+' / '+c.label;
-    pair.checked=false;
+    pair.checked=!!(partner&&c.duel&&partner.clip.duel);
     pair.parentElement.hidden=!partner;
     pair.nextElementSibling.textContent=partner?'同步 '+partner.item.name+' 的「'+partner.clip.label+'」':'';
     rate.value=speedOf(c);

@@ -15,6 +15,7 @@ busy = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
+    executable = BLENDER
     def allowed(self):
         return (self.path in ('/build','/convert') and self.headers.get('Origin') in ORIGINS and
                 self.headers.get('Host') == '127.0.0.1:8765')
@@ -53,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.respond(400,'文件传输不完整')
                         stream.write(chunk)
                         length-=len(chunk)
-                subprocess.run([BLENDER,'--background','--factory-startup','--disable-autoexec',
+                subprocess.run([self.executable,'--background','--factory-startup','--disable-autoexec',
                     '--python-exit-code','1','--python',str(ROOT/'convert.py'),'--',str(source),str(output)],
                     timeout=100,check=True,cwd=tmp,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 if output.stat().st_size>128*1024*1024:
@@ -65,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             busy.release()
 
     def do_POST(self):
-        convert=self.path=='/convert'
+        convert=self.path.endswith('/convert')
         mime='application/octet-stream' if convert else 'application/json'
         if not self.allowed() or self.headers.get_content_type()!=mime:
             return self.respond(403)
@@ -89,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
             with tempfile.TemporaryDirectory(prefix='xinghe-set-') as tmp:
                 request,output=Path(tmp)/'job.json',Path(tmp)/'scene.glb'
                 request.write_bytes(body)
-                subprocess.run([BLENDER,'--background','--factory-startup','--disable-autoexec',
+                subprocess.run([self.executable,'--background','--factory-startup','--disable-autoexec',
                     '--python-exit-code','1','--python',str(ROOT/'render_job.py'),'--',str(request),str(output)],
                     timeout=100,check=True,cwd=tmp,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 self.respond(200,output.read_bytes(),'model/gltf-binary')

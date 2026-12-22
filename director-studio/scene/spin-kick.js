@@ -7,16 +7,17 @@ export function spinPose(u,defender){
   const pulse=(a,b,c,d)=>ease(u,a,b)*(1-ease(u,c,d));
   const punch=pulse(.01,.165,.20,.32);
   const duck=pulse(.025,.135,.25,.42);
-  const evade=pulse(.385,.535,.693,.84);
+  const evade=pulse(.32,.465,.665,.84);
   const wind=pulse(.19,.36,.39,.48);
-  const extend=pulse(.37,.514,.626,.758);
+  const extend=pulse(.35,.51,.611,.758);
+  const snap=pulse(.414,.536,.59,.71);
   const lifted=pulse(.275,.39,.727,.82);
   const settle=pulse(.70,.804,.83,.97);
   const a={};
   if(defender){
     a.body=[9+16*punch-33*evade,-21*punch+9*evade,-9*evade];
     a.head=[-7*punch-12*evade,12*punch,0];
-    a.rightArm=[-42-49*punch+19*evade,0,-9+8*punch-18*evade];
+    a.rightArm=[-42-49*punch+35*evade,0,-9+8*punch-18*evade];
     a.rightElbow=[-100+93*punch+38*evade,0,0];
     a.leftArm=[-45+37*evade+16*punch,0,11+20*evade];
     a.leftElbow=[-94+73*evade,0,0];
@@ -36,10 +37,10 @@ export function spinPose(u,defender){
   a.leftKnee=[2*bend,0,0];
   a.leftAnkle=[-bend,0,0];
   a.rightLeg=[-bend-38*lifted*(1-extend),0,-6-66*extend-10*lifted*(1-extend)];
-  a.rightKnee=[2*bend*(1-lifted)+lifted*(93-88*extend),0,0];
-  a.rightAnkle=[-bend*(1-lifted)+14*lifted,0,0];
+  a.rightKnee=[2*bend*(1-lifted)+lifted*(93-88*snap),0,0];
+  a.rightAnkle=[-bend*(1-lifted)+(8+10*snap)*lifted,0,0];
   a.body=[9+33*duck+16*wind+5*extend+13*settle,14*duck-16*wind+12*extend,-17*extend];
-  a.head=[-14*duck-11*extend,-40*wind+39*extend,-7*extend];
+  a.head=[-14*duck-11*extend,-40*pulse(.16,.31,.36,.46)+39*pulse(.34,.49,.61,.74),-7*extend];
   a.leftArm=[-46+53*lifted+33*duck,0,10+57*lifted];
   a.leftElbow=[-100+76*lifted,0,0];
   a.rightArm=[-39+21*duck-22*lifted,0,-9-30*lifted];

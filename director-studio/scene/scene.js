@@ -1,5 +1,6 @@
+import {measureLegs,gaitPose,pathContact} from './gait.js';
 import {spinPose} from './spin-kick.js';
-import {duelPose} from './duel.js';
+import {duelPose,fightStance} from './duel.js';
 import {preserveJointVolume} from './skin.js?v=bridge1';
 import { clone as cloneSkeleton } from '../../vendor/three/SkeletonUtils.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
@@ -86,25 +87,37 @@ function measureFeet(visual){
  });
  return [...samples.values()];
 }
-function gaitAngles(a,v,t,distance,running){
- const length=v.legLength, stride=length*(running?1.75:1.12);
- const travel=t*distance, envelope=T.MathUtils.smoothstep(Math.min(travel,distance-travel),0,stride*.32);
- const cycle=travel/stride, stance=running?.49:.60;
- for(const [side,offset,sign] of [['left',0,1],['right',.5,-1]]){
-   const phase=(cycle+offset)%1, swing=phase>=stance;
-   const u=swing?(phase-stance)/(1-stance):phase/stance;
-   const step=stride*stance, forward=step*(swing?T.MathUtils.smoothstep(u,0,1)-.5:.5-u);
-   const lift=swing?Math.sin(Math.PI*u)**2*length*(running?.19:.105):0;
-   const down=length*.94-lift;
-   const knee=2*Math.acos(T.MathUtils.clamp(Math.hypot(forward,down)/length,0,1));
-   const hip=-Math.atan2(forward,down)-knee/2;
-   a[side+'Leg']=[T.MathUtils.radToDeg(hip)*envelope,0,0];
-   a[side+'Knee']=[T.MathUtils.radToDeg(knee)*envelope,0,0];
-   a[side+'Ankle']=[-T.MathUtils.radToDeg(hip+knee)*envelope,0,0];
-   a[side+'Arm']=[forward/step*(running?60:35)*envelope,0,9*sign];
-   a[side+'Elbow']=[-(running?65:14)*envelope,0,0];
- }
- a.body=[(running?8:3)*envelope,3*Math.sin(cycle*2*Math.PI)*envelope,0];
+// The bundled rigs have a single hand bone. Curl the distal part of each
+// hand in bind space, keeping the wrist and the original collision envelope.
+function fistShape(mesh,vertices,hand,root,sign){
+  if(!vertices.length)return;
+  const {position,normal}=mesh.geometry.attributes;
+  const local=root.matrixWorld.clone().invert();
+  const origin=hand.clone().applyMatrix4(local);
+  local.multiply(mesh.matrixWorld);
+  const inverse=local.clone().invert();
+  const samples=vertices.map(i=>[i,new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(local).sub(origin)]);
+  const length=samples.reduce((l,[,p])=>Math.max(l,-p.y),0);
+  if(length<.001)return;
+  const bent=[];
+  for(const [i,p] of samples){
+    const t=(-p.y/length-.39)/.61;
+    if(t<=0)continue;
+    const angle=t*3.42,c=Math.cos(angle),s=Math.sin(angle);
+    const radius=Math.max(length*.042,length*.286+p.x*sign);
+    const tip=new T.Vector3(sign*(radius*c-.286*length),-.39*length-radius*s,p.z);
+    const n=new T.Vector3().fromBufferAttribute(normal,i);
+    const rotated=n.clone().transformDirection(local).applyAxisAngle(new T.Vector3(0,0,1),-sign*angle).transformDirection(inverse);
+    bent.push([i,new T.Vector3().fromBufferAttribute(position,i),tip.add(origin).applyMatrix4(inverse),n,rotated]);
+  }
+  return closed=>{
+    for(const [i,open,fist,n,rotated] of bent){
+      const p=closed?fist:open,v=closed?rotated:n;
+      position.setXYZ(i,p.x,p.y,p.z);
+      normal.setXYZ(i,v.x,v.y,v.z);
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+  };
 }
 export function buildActor(color,bodyType='male') {
   const root=new T.Group(),head=new T.Bone();head.position.y=1.6;root.add(head);
@@ -133,14 +146,18 @@ export function buildActor(color,bodyType='male') {
     visual.parts=Object.fromEntries(Object.entries(visual.joints).map(([k,b])=>[k,b.scale.clone()]));
     visual.neck=['NeckTwist01','NeckTwist02'].map(n=>model.getObjectByName(n)).filter(Boolean);
     visual.neckBases=visual.neck.map(b=>b.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(root.getWorldQuaternion(new T.Quaternion())));
+    visual.spine=['Spine01','Spine02'].map(n=>model.getObjectByName(n)).filter(Boolean);
+    visual.spineBases=visual.spine.map(b=>b.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(root.getWorldQuaternion(new T.Quaternion())));
     visual.pelvis=model.getObjectByName('Hip');visual.hipY=visual.pelvis.position.clone();
     visual.endpoints={leftHand:model.getObjectByName('L_Hand'),rightHand:model.getObjectByName('R_Hand'),leftFoot:model.getObjectByName('L_Foot'),rightFoot:model.getObjectByName('R_Foot'),leftElbow:model.getObjectByName('L_Forearm'),rightElbow:model.getObjectByName('R_Forearm'),leftKnee:model.getObjectByName('L_Calf'),rightKnee:model.getObjectByName('R_Calf'),head:model.getObjectByName('Head')};
-    const world=n=>model.getObjectByName(n).getWorldPosition(new T.Vector3());
-    visual.legLength=world('L_Thigh').distanceTo(world('L_Calf'))+world('L_Calf').distanceTo(world('L_Foot'));
+    visual.legs=measureLegs(visual.joints,bone=>root.worldToLocal(bone.getWorldPosition(new T.Vector3())));
+    visual.hipPivot=visual.joints.leftLeg.parent;
+    visual.hipBasis=visual.hipPivot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(root.getWorldQuaternion(new T.Quaternion()));
+    visual.baseX=model.position.x;
     visual.refreshSkin=[];
     model.traverse(mesh=>{if(mesh.isSkinnedMesh)visual.refreshSkin.push(preserveJointVolume(mesh));});
     visual.soles=measureFeet(visual);
-    visual.palms={};
+    visual.palms={};visual.fists=[];visual.closed=false;
     for(const side of ['L','R']){
       const hand=model.getObjectByName(side+'_Hand'),elbow=model.getObjectByName(side+'_Forearm');
       const origin=hand.getWorldPosition(new T.Vector3());
@@ -149,11 +166,14 @@ export function buildActor(color,bodyType='male') {
       model.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
         const skin=mesh.geometry.attributes.skinIndex,weights=mesh.geometry.attributes.skinWeight;
-        const index=mesh.skeleton.bones.indexOf(hand);
+        const index=mesh.skeleton.bones.indexOf(hand),vertices=[];
         for(let i=0;i<skin.count;i++)if(skin.getX(i)===index&&weights.getX(i)>.45){
           mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
           reach=Math.max(reach,point.sub(origin).dot(axis));
+          vertices.push(i);
         }
+        const shape=fistShape(mesh,vertices,origin,root,side==='L'?1:-1);
+        if(shape)visual.fists.push(shape);
       });
       visual.palms[side]=hand.worldToLocal(origin.addScaledVector(axis,Math.max(0,reach-.035*height/1.75)));
     }
@@ -233,9 +253,9 @@ function limitedAngles(key,degrees){
  }
  return angles.map(radians);
 }
-function applyAngles(v,key,angles){
+function applyAngles(v,key,angles,order='XYZ'){
  const basis=v.bases[key],bone=v.joints[key];
- const delta=new T.Quaternion().setFromEuler(new T.Euler(...limitedAngles(key,angles)));
+ const delta=new T.Quaternion().setFromEuler(new T.Euler(...limitedAngles(key,angles),order));
  bone.quaternion.copy(basis).multiply(delta).multiply(basis.clone().invert()).multiply(v.rest[bone.name]);
 }
 export function constrainBone(v,key){
@@ -244,14 +264,14 @@ export function constrainBone(v,key){
  const e=new T.Euler().setFromQuaternion(delta,'XYZ');
  applyAngles(v,key,[e.x,e.y,e.z].map(T.MathUtils.radToDeg));
 }
-function armClearance(v,side){
+function armClearance(v,side,swinging=false){
  const pos=bone=>bone.getWorldPosition(new T.Vector3());
  const arm=v.joints[side+'Arm'],elbow=v.joints[side+'Elbow'],wrist=v.joints[side+'Wrist'];
  const shoulder=pos(arm),e=pos(elbow).sub(shoulder),w=pos(wrist).sub(shoulder);
  const length=e.length()+e.distanceTo(w)||1;
  const inverse=v.model.getObjectByName('Spine02').getWorldQuaternion(new T.Quaternion()).multiply(v.chestBindInverse).invert();
  e.applyQuaternion(inverse).divideScalar(length);w.applyQuaternion(inverse).divideScalar(length);
- return Math.min(e.z+.20,w.z+.27,.018-Math.max(0,e.y)*Math.max(0,-e.z));
+ return Math.min(e.z+(swinging?.46:.20),w.z+(swinging?.49:.27),.018-Math.max(0,e.y)*Math.max(0,-e.z));
 }
 // Search only the rig's permitted anatomical axes, starting from its current pose.
 export function reachJoint(item,name,target,chain){
@@ -330,9 +350,17 @@ export function renderPose(actor,t,distance,running=actor.pose==='run',gesture=f
      }
    }
  }
- const spin=actor.beat?.duel?duelPose(actor.beat):actor.beat?.spin&&spinPose(actor.beat.u,actor.beat.spin==='evade');
+ const strike=actor.beat;
+ const closed=!!strike;
+ if(v.closed!==closed){
+   for(const update of v.fists)update(closed);
+   v.closed=closed;
+ }
+ const spin=strike?.duel||/直拳|勾拳|转身肘击/.test(strike?.name)
+   ?duelPose(strike):strike?.spin&&spinPose(strike.u,strike.spin==='evade');
  v.pivotShadow=!!(spin&&(spin.plant||actor.beat.spin==='kick'));
  if(spin){
+   if(strike.offset)fightStance(v.legs,spin,strike.offset,actor.partScale);
    Object.assign(a,spin.angles);
    if(type==='chibi'&&actor.beat.spin==='kick'){
      a.rightLeg[2]-=10*(1-Math.min(1,Math.abs(spin.bank)/42));
@@ -363,10 +391,17 @@ export function renderPose(actor,t,distance,running=actor.pose==='run',gesture=f
    a.body=[24*bend+9*air,0,0];
  }
  const floorY=v.root.position.y;
+ v.model.position.x=v.baseX;
+ let gait;
  if(distance){
-   const gait={};
-   gaitAngles(gait,v,t,distance/Math.max(.1,scale[1]),running);
-   for(const [key,angles] of Object.entries(gait)){
+   const curved=actor.path?.length>2&&!actor.headingOffset&&!actor.tread&&!actor.routeClips?.[0]?.reverse;
+   const contact=curved?pathContact(actor.path,t,distance,v.root,samplePath):null;
+   gait=gaitPose(v.legs,t,distance/Math.max(.1,Math.abs(scale[2])),running,actor.seconds,actor.partScale,type,contact);
+   const pivot=v.hipPivot,basis=v.hipBasis;
+   const twist=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),radians(gait.yaw));
+   pivot.quaternion.copy(basis).multiply(twist).multiply(basis.clone().invert()).multiply(v.rest[pivot.name]);
+   v.model.position.x+=gait.shift;
+   for(const [key,angles] of Object.entries(gait.angles)){
      if(!(transition||gesture)||/Leg|Knee|Ankle/.test(key))a[key]=angles;
    }
  }
@@ -386,22 +421,35 @@ export function renderPose(actor,t,distance,running=actor.pose==='run',gesture=f
     const basis=v.bases[key];
     const delta=new T.Quaternion().setFromEuler(new T.Euler(...degrees.map(radians)));
     bone.quaternion.copy(basis).multiply(delta).multiply(basis.clone().invert()).multiply(v.rest[bone.name]);
-  }else applyAngles(v,key,degrees);
+  }else applyAngles(v,key,degrees,(stepping||strike?.offset&&spin?.stance)&&key.endsWith('Leg')?'YZX':'XYZ');
   if(!stepping&&actor.boneOverrides?.[key]){
     bone.quaternion.fromArray(actor.boneOverrides[key]);
     constrainBone(v,key);
   }
   bone.updateMatrixWorld(true);
  }
+ // Distribute a staged backbend over the spine without changing editor limits.
+ if(spin?.arch) v.spine.forEach((bone,i)=>{
+   const basis=v.spineBases[i];
+   const bend=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),radians(-60*spin.arch/v.spine.length));
+   bone.quaternion.copy(basis).multiply(bend).multiply(basis.clone().invert()).multiply(v.rest[bone.name]);
+   bone.updateMatrixWorld(true);
+ });
  // Share high-arm elevation with the shoulder girdle while preserving upper-arm orientation.
  for(const [i,side] of ['left','right'].entries()){
    const clavicle=v.clavicles[i],arm=v.joints[side+'Arm'];
    // The same limit also applies to sliders, clips and poses stored by older versions.
-   if(armClearance(v,side)<0){
+   // A bent arm can travel behind the torso in a stride. Retain the
+   // stricter editor limits when a user edits the shoulder or overlays a pose.
+   const swinging=gait&&!gesture&&!transition&&!['Arm','Elbow'].some(part=>{
+     const key=side+part;
+     return actor.boneOverrides?.[key]||actor.joints?.[key]||actor.jointAxes?.[key]?.some(Boolean);
+   });
+   if(armClearance(v,side,swinging)<0){
      const wanted=arm.quaternion.clone(),rest=v.rest[arm.name];
      for(let i=1;i<=12;i++){
        arm.quaternion.slerpQuaternions(wanted,rest,i/12);arm.updateMatrixWorld(true);
-       if(armClearance(v,side)>=0)break;
+       if(armClearance(v,side,swinging)>=0)break;
      }
    }
    v.armBeforeClavicle[side].copy(arm.quaternion);
@@ -476,8 +524,18 @@ export function renderPose(actor,t,distance,running=actor.pose==='run',gesture=f
      // The hip can sink below the floor during a crouch. The skinned sole,
      // not the moving rig origin, defines the actual support plane.
      if(planted)v.supportY=floorY;
+     if(gait?.air)v.root.position.y+=gait.air*scale[1];
      if(spin?.lift)v.root.position.y+=spin.lift*scale[1]*v.height/1.75;
    }
+ }
+ v.airborne=!!spin?.lift;
+ if(spin?.flip&&Math.abs(spin.flip%360)>1e-5){
+   // Rotate about the flying hip, independent of knee tuck and sole height.
+   const pivot=v.pelvis.getWorldPosition(new T.Vector3());
+   pivot.y=T.MathUtils.lerp(pivot.y,floorY+v.height*scale[1]*(.49+spin.lift/1.75),Math.min(1,spin.lift/.35));
+   v.root.rotation.x+=radians(spin.flip);
+   v.root.position.add(pivot.sub(v.pelvis.getWorldPosition(new T.Vector3())));
+   v.root.updateMatrixWorld(true);
  }
  if(!distance&&!transition&&['sit','squat','kneel','knees'].includes(actor.pose))v.root.position.y-=({sit:.42,squat:.62,kneel:.55,knees:.55})[actor.pose]*(scale[1]||1)*v.height/1.75;
  if(!distance&&!transition&&actor.pose==='lie'){v.root.rotation.x=-Math.PI/2;v.root.position.y+=.2;}

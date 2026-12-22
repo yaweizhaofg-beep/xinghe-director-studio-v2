@@ -2,12 +2,19 @@ import assert from 'node:assert/strict';
 import {categories,wording} from '../director-studio/ui/actions.js';
 import {performance,mergePerformance} from '../director-studio/timeline/performance.js';
 import {parseCameraTags} from '../director-studio/cinematography.js';
+import {duelPhase} from '../director-studio/scene/duel.js';
 
 const a={id:'a',name:'角色A',pos:[-.36,4.21,.93],path:[]};
 const b={id:'b',name:'角色B',pos:[-2.73,3.29,4.24],path:[]};
 const asset={x:0,y:0,z:0,angle:0,scale:1,blueprint:{parts:[['stairs','站前大台阶',-1.5,-5,0,2.6,5.8,4.2,90]]}};
 const actors=[a,b];
 const run=(frame,scene=asset)=>performance(actors,[{start:0,end:8,frame}],'',scene);
+const fast=run('0–8秒 @角色A 快速左直拳，@角色B 侧闪');
+const slow=run('0–8秒 @角色A 慢放左直拳，@角色B 右臂格挡');
+assert.equal(fast.get(b).clips[0].strike,'侧身闪避');
+assert.equal(slow.get(b).clips[0].strike,'右臂格挡');
+assert.equal(duelPhase(fast.get(a).clips[0],.41),duelPhase(fast.get(b).clips[0],.41));
+assert.ok(duelPhase(fast.get(a).clips[0],.41)<duelPhase(slow.get(a).clips[0],.41));
 for(const [,entries] of categories)for(const [label,template,duration] of entries){
   const frame=wording(template,a.name,b.name);
   const {rows}=parseCameraTags('@机位2@弧形环绕@'+duration+'s '+frame,[{id:'wide',name:'机位2'}]);

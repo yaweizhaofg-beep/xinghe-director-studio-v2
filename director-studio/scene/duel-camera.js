@@ -46,6 +46,7 @@ const highShots={
 
 // Pair simultaneous actions only once and join beats belonging to the same move.
 export function duelCuts(cut,cast){
+  if(cut.joinStyle==='continuous')return [cut];
   const high=cut.mode==='overhead';
   if((!high&&cut.mode!=='orbit')||cut.duelCamera||cut.followCast?.length!==2)return [cut];
   const pair=cut.followCast.map(id=>[...cast].find(([a])=>a.id===id)?.[1]);

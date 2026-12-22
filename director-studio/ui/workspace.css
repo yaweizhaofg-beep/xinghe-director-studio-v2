@@ -102,6 +102,7 @@ main:has(.drawing-route) :is(.rail,.transport,#timeline),body:has(.drawing-route
 #models-dialog :is(input,select){width:70%;min-width:0;padding:9px;border-radius:7px;background:#282a34;color:inherit;border:1px solid #ffffff20}
 #models-dialog p{font-size:13px;color:#bbc0cc;line-height:1.65;margin:12px 0}
 #models-dialog #models-error{min-height:21px;color:#ffbf8b}
+#models-dialog #model-reason{padding:10px 12px;background:#ffb47512;color:#ffcc9e;border-radius:8px}
 #models-dialog #models-save{color:#211406;background:#ffa65e}
 #models-dialog button:disabled{opacity:.5}
 #model-open,#refresh-all{color:#ffb579;max-width:120px;overflow:hidden;text-overflow:ellipsis}

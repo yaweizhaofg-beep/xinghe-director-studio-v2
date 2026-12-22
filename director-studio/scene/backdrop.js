@@ -1,4 +1,5 @@
 import {buildLayout,templates} from './layout.js';
+import {sendBlender} from './blender-link.js';
 import { GLTFLoader } from '../../vendor/three/GLTFLoader.js';
 import * as T from '../../vendor/three/three.module.js';
 
@@ -187,12 +188,7 @@ async function modelFile(file,notify){
   if(!['http://127.0.0.1:8764','http://localhost:8764'].includes(location.origin))
     throw Error('直接导入 .blend 需要本地版，当前页面请导入 GLB。');
   notify('本机 Blender 正在转换 '+file.name);
-  let response;
-  try{
-    response=await fetch('http://127.0.0.1:8765/convert',{
-      method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:AbortSignal.timeout(115000)
-    });
-  }catch{throw Error('请启动最新版 Blender 联动服务，或在 Blender 中导出 GLB 后导入。');}
+  const response=await sendBlender('convert',file,AbortSignal.timeout(115000));
   if(!response.ok)throw Error(await response.text()||'请更新 Blender 联动服务。');
   return new File([await response.blob()],file.name.replace(/\.blend$/i,'.glb'),{type:'model/gltf-binary'});
 }

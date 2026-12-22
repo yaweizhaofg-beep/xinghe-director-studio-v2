@@ -1,0 +1,4 @@
+interface:
+  display_name: "星核武打导演"
+  short_description: "编排可预演的双人武打分镜，控制攻防距离、威亚动作和切镜节奏"
+  default_prompt: "用 $xinghe-fight-director 把双人交手编成 8 秒快打，先给我能编辑的拍摄提示词。"
