@@ -1,4 +1,4 @@
-// The local server only serves director-studio, guide and vendor. Bundle the
+// The local server does not serve the .agents directory. Bundle the
 // skill text for the browser so runtime use requires no filesystem access.
 import {readFileSync,writeFileSync} from 'node:fs';
 

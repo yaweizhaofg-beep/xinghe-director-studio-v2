@@ -2,7 +2,9 @@
 
 浏览器中的 3D 场景与动作参考编辑器。可以摆放人物和道具、拖动关节、绘制路线、编排动作和机位、导出截图与参考视频。
 
-[打开网页版](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/) · [用户指南](guide/) · [技术交接](docs/DEVELOPER.md)
+[打开网页版](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/) · [技术交接](docs/DEVELOPER.md)
+
+首次进入工程会显示七步新手引导。点「跳过」或按 Esc 可以直接开始创作。看完或跳过后，同一浏览器不会在切换工程时重复提示。点左下角「帮助」可随时重看。
 
 **当前版本统一维护在 `main`。** Windows 和 macOS 共用同一套编辑器、工程格式和 Blender 接口。换电脑时下载 `main` 或在仓库根目录执行 `git pull --ff-only origin main` 更新本地 `main`。
 
@@ -91,7 +93,7 @@
 
 ## Blender 4.5 联动
 
-[安装和使用](https://yaweizhaofg-beep.github.io/xinghe-director-studio-v2/guide/#blender) · [插件 ZIP](blender/xinghe-stage.zip)
+从「场景 → 高级设置」查看插件安装步骤，或直接[下载插件 ZIP](blender/xinghe-stage.zip)。
 
 无需密钥即可点「＋ → 江南石拱桥示例」，改桥宽后生成。示例读取 [搭建单](director-studio/examples/jiangnan.json)，重新生成会替换当前布景。接入模型后可以说「把望月桥加宽到 5 米」，通过局部参数更新保留其他结构。模型可以组合路径扫掠、路径阵列、剖面旋转、多边形拉伸及多截面放样。Blender 插件支持选中参数对象修改属性后重建。
 
@@ -186,7 +188,6 @@
 | .agents/skills/ | 武打导演 Skill 和编排规则 |
 | tests/ | 动作、运镜、分镜与本机服务回归测试 |
 | vendor/ | Three.js 运行库和第三方许可 |
-| guide/ | 面向使用者的图文说明 |
 | docs/ | 面向开发者的交接和验收说明 |
 
 开发时在仓库根目录运行 `python3 server/local_site.py` 即可同时提供网页与建模服务。只监听本机 8764 端口，建模请求仅接受同源本地页面。支持用环境变量 BLENDER_BIN 指定完整路径。运行 `python3 -B tests/blender-link.py --real` 可用已安装的 Blender 测试真实建模和回传。

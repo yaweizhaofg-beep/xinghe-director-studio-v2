@@ -36,7 +36,7 @@ def manage(mode):
         (RUNTIME / 'server').mkdir(parents=True, exist_ok=True)
         for file in ['server/local_site.py', 'server/blender_link.py', 'server/blender_jobs.py', 'index.html']:
             shutil.copy2(ROOT / file, RUNTIME / file)
-        for folder in ['blender', 'director-studio', 'vendor', 'guide']:
+        for folder in ['blender', 'director-studio', 'vendor']:
             shutil.copytree(ROOT / folder, RUNTIME / folder, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns('.*', '__pycache__'))
     with tempfile.TemporaryDirectory() as tmp:

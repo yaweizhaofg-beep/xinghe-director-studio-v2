@@ -1,4 +1,19 @@
-<!doctype html><html lang="zh-CN"><head><base href="./director-studio/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>空间导演台 2.0 · 星核耀火</title><link rel="stylesheet" href="./ui/studio.css"><link rel="stylesheet" href="./ui/brand.css"><link rel="stylesheet" href="./ui/workspace.css?v=20261219b"><link rel="stylesheet" href="./ui/cinema.css?v=param2"><link rel="stylesheet" href="./ui/projects.css?v=scene3"><link rel="stylesheet" href="./ui/camera-path.css"></head><body>
+<!doctype html><html lang="zh-CN"><head><base href="./director-studio/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>空间导演台 2.0 · 星核耀火</title><link rel="stylesheet" href="./ui/studio.css"><link rel="stylesheet" href="./ui/brand.css"><link rel="stylesheet" href="./ui/workspace.css?v=20261219b"><link rel="stylesheet" href="./ui/cinema.css?v=param2"><link rel="stylesheet" href="./ui/projects.css?v=scene3"><link rel="stylesheet" href="./ui/camera-path.css"><link rel="stylesheet" href="./ui/tour.css"></head><body>
+<dialog id="studio-tour" aria-labelledby="tour-heading" aria-describedby="tour-description">
+  <div class="tour-spot" aria-hidden="true"></div>
+  <div class="tour-card">
+    <div class="tour-info" aria-live="polite" aria-atomic="true">
+      <div class="tour-meta">新手引导 <span id="tour-count"></span><div id="tour-progress" aria-hidden="true"></div></div>
+      <h2 id="tour-heading"></h2>
+      <p id="tour-description"></p>
+    </div>
+    <div class="tour-actions">
+      <button id="tour-skip">跳过</button>
+      <button id="tour-back">上一步</button>
+      <button id="tour-next" autofocus>下一步</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="projects" aria-labelledby="projects-heading">
 <div class="project-brand"><img src="./ui/logo.png" alt="星核耀火">空间导演台<button id="project-close" aria-label="返回当前工程">×</button></div>
 <h1 id="projects-heading">新建工程</h1>
@@ -44,7 +59,8 @@
 <label>进深（米）<input id="build-depth" type="number" min="14" max="80" value="24" required></label>
 <label>排数<input id="build-rows" type="number" min="2" max="10" value="4" required></label>
 <button id="build-local">应用示例</button>
-<h3>Blender 插件联动</h3><p><a href="../blender/xinghe-stage.zip" download>下载插件 ZIP</a> · <a href="../guide/#blender" target="_blank" rel="noopener">安装教程</a></p>
+<h3>Blender 插件联动</h3><p><a href="../blender/xinghe-stage.zip" download>下载插件 ZIP</a></p>
+<details><summary>安装插件</summary><p>在 Blender 的「偏好设置 → 插件」菜单中选择「从磁盘安装」，选中下载的 ZIP 并启用插件。在 3D 视图按 N，打开「导演台」侧栏。</p></details>
 <p>使用插件时，在这里和 Blender 中选择同一个空文件夹。</p>
 <button id="link-folder">选择联动文件夹</button>
 <button id="send-job" hidden>发送搭建</button><button id="cancel-job" hidden>停止接收</button>
@@ -107,4 +123,4 @@
 <label id="auto-line" hidden><input id="auto-run" type="checkbox" checked>直接执行 AI 操作</label>
 <p id="ai-status" role="status"></p>
 </div>
-</section></main><script type="module" src="./studio.js?v=link2"></script></body></html>
+</section></main><script type="module" src="./studio.js?v=tour1"></script></body></html>

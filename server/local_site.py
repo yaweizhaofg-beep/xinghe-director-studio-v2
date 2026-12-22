@@ -76,7 +76,7 @@ class Site(SimpleHTTPRequestHandler):
             return self.send_error(403)
         if any(part.startswith('.') for part in rel.parts):
             return self.send_error(404)
-        if rel.as_posix() not in ('.', 'index.html', 'blender/xinghe-stage.zip') and rel.parts[0] not in ('director-studio', 'guide', 'vendor'):
+        if rel.as_posix() not in ('.', 'index.html', 'blender/xinghe-stage.zip') and rel.parts[0] not in ('director-studio', 'vendor'):
             return self.send_error(404)
         return super().send_head()
 

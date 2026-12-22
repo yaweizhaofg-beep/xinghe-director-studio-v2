@@ -13,6 +13,7 @@ import {cameraRail,railPosition,stabilizedPose} from './scene/camera-path.js';
 import {editCameraPath} from './ui/camera-path-editor.js';
 import {speedMenu} from './ui/speed-menu.js';
 import {setupActions} from './ui/actions.js';
+import {setupTour} from './ui/tour.js';
 import {projects,projectKey,projectName,existing} from './projects.js';
 import {performance as stagePerformance,mergePerformance} from './timeline/performance.js';
 import {validateBlueprint} from './scene/chat-layout.js';
@@ -1971,7 +1972,6 @@ function initializeEditor(){
  $('delete').onclick=()=>{try{removeItem(active());}catch(error){setStatus(error.message);}};
 
  $('export-project').onclick=()=>{const blob=new Blob([serialize()],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=projectName+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);setStatus('工程已导出为 JSON，可继续编辑；截图是 PNG，录像是 MP4 / WebM。');};
- $('help').onclick=()=>window.open(new URL('../guide/',document.baseURI),'_blank','noopener');
  function actorMenu(event,part){
    const menu=$('context-menu');menu.replaceChildren();
    const add=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{menu.hidden=true;fn()};menu.append(b)};
@@ -2613,6 +2613,7 @@ if(existing){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberWorkspace();});
   setInterval(()=>{if(!document.hidden)rememberWorkspace();},2000);
   requestAnimationFrame(frame);
+  setupTour();
 }
 function rememberWorkspace(){
   if(!existing)return;
